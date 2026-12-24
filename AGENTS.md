@@ -21,7 +21,8 @@ Guidance for AI coding agents working on this repository.
 | Path | Role |
 | --- | --- |
 | `src/platform/graphics_backend.h/.cpp` | Sole translation unit including `stb_image.h` (`STB_IMAGE_IMPLEMENTATION`) and `colorMappingDitherFast.h` / `colorMappingPalette.h`. |
-| `src/math/geometry.h/.cpp` | 2D geometry templates (`_pos<T>`, `_size<T>`), `pixel`/`cpix`, isometric projection math, and camera state (`scale`, `viewX`, `viewY`). |
+| `src/math/geometry.h/.cpp` | 2D geometry templates (`_pos<T>`, `_size<T>`), `pixel`/`cpix`, and screen-offset helpers. |
+| `src/render/camera.h/.cpp` | Backend-agnostic isometric `Camera` (`mainCamera`): `worldToScreen`/`screenToWorld`, zoom-to-center, scale-aware panning, map clamping, and frustum culling. |
 | `src/render/target.h/.cpp` | Draw targets (`draw_target`, `adv_target`, `buffer_target`, `retained_target`) and retained target cache/pruning. |
 | `src/render/sprite.h/.cpp` | `pixel_image`, `atlas` (`getMainAtlas()`), `atlas_fragment`, `sprite`, `sprite_overlay`, `simple_connecting_sprite`, and global sprite instances. |
 | `src/world/tile_data.h` | `EVENT`/`FLAG` enums, `tilePartial` cell state (with separate `plopId`), and `network_summary`. |
@@ -50,18 +51,21 @@ Guidance for AI coding agents working on this repository.
 
 ## External Dependencies & Build Rules
 
-### External Sibling Dependencies (Do NOT Vendor)
-`consolecity` depends on two sibling repositories outside this workspace:
-- **`../console/`** (`CONSOLE_DIR`): `advancedConsole.h`, `advancedConsole.cpp`, `console.linux.cpp`
-  - Provides terminal graphics/input (`adv::*`, `console::*`, `color_t`, `F*`/`B*` color constants, `HASKEY`, `VK_*`, and `wmain()` entry point).
-- **`../imgcat/`** (`IMGCAT_DIR`): `colorMappingDitherFast.h` (default), `colorMappingPalette.h` (with `-DTEST_MAPPING`), `stb_image.h`
+### Git Submodules (`external/`)
+`consolecity` references two legacy display/input repositories as git submodules:
+- **`external/console/`** (`https://github.com/MrDoritos/console`): `advancedConsole.h`, `advancedConsole.cpp`, `console.linux.cpp`
+  - Provides terminal graphics/input (`adv::*`, `console::*`, `color_t`, `F*`/`B*` color constants, `HASKEY`, `VK_*`, `adv::isNewSize()`, and `wmain()` entry point).
+- **`external/imgcat/`** (`https://github.com/MrDoritos/imgcat`): `colorMappingDitherFast.h` (default), `colorMappingPalette.h` (with `-DTEST_MAPPING`), `third_party/stb_image.h`
   - Provides `colormapper_init_table()`, `getDitherColored(r, g, b, &ch, &co)`, and `stbi_load`/`stbi_image_free`.
 
-**IMPORTANT RULE:** Do **not** copy or vendor `../console` or `../imgcat` into this repository. Keep them referenced externally via `CONSOLE_DIR` / `IMGCAT_DIR` (defaulting to `../console` and `../imgcat`).
+**IMPORTANT RULE:** Treat `external/console` and `external/imgcat` as read-only upstream submodules (do not edit files inside `external/`). Both `Makefile` and `CMakeLists.txt` auto-detect `external/` first and fall back to sibling `../console` and `../imgcat`, or accept `CONSOLE_DIR=...` / `IMGCAT_DIR=...` overrides.
 
 ### Building & Testing
 ```bash
-# Default release build (requires ../console and ../imgcat, or override CONSOLE_DIR=... IMGCAT_DIR=...)
+# Initialize submodules on a fresh clone
+git submodule update --init
+
+# Default release build
 make
 
 # Alternate palette.csv color mapper build (-DTEST_MAPPING)
@@ -70,7 +74,7 @@ make palette
 # Debug build with ASan/UBSan
 make debug
 
-# Headless unit tests (works inside sandboxes/CI without ../console, ../imgcat, or a TTY)
+# Headless unit tests (runs under ASan/UBSan with no TTY required)
 make test
 
 # CMake + CTest equivalent
@@ -89,10 +93,11 @@ ctest --test-dir build/cmake --output-on-failure
 ## Architecture Quick Reference
 
 1. **Entry Point & Loop (`src/main.cpp`)**: `wmain()` initializes `gfx::initColorMapper()`, loads `textures.png` into `mainAtlas`, allocates `immediateTarget` (`adv_target`) and `mainTarget` (`buffer_target`), calls `game.init({0,0,100,100})`, and runs the input → `display()` → `adv::draw()` → random ticks → `microday`/`day`/`month` simulation loop.
-2. **Coordinate System (`src/math/geometry.h`)**:
+2. **Coordinate System & Camera (`src/render/camera.h`)**:
    - World space is a 100×100 tile grid (`tileMap[y * tileMapWidth + x]`).
-   - Isometric projection uses 45° rotation (`xfact = yfact = 0.7071067812f`), scaled by `scale` with a `2:1` character aspect ratio (`getWidth() = 2 * scale`, `getHeight() = scale`).
-   - `displayTileMap()` iterates back-to-front: `x` from `width - 1` down to `0`, `y` from `0` to `height - 1`.
+   - `mainCamera` stores a world-space focal `target`, clamped `zoom` (`[1, 24]`), `cellAspect` (`2.0f` for terminal cells; `1.0f` for future pixel/OpenGL targets), and `viewport`.
+   - `worldToScreen` / `screenToWorld` are exact inverses; zooming keeps `target` pinned to viewport center; `visibleTileBounds()` culls off-screen tiles while padding for tall sprites.
+   - `displayTileMap()` iterates visible tiles back-to-front: `x` from `maxX` down to `minX`, `y` from `minY` to `maxY`.
 3. **World Data Model (`src/world/`)**:
    - **`tilePartial`**: Per-tile base ID (`uint8_t id`), separate `uint32_t plopId`, and 8-byte `data` union for connections, underground flags, utility bits, building/animation/population fields.
    - **`tileBase` hierarchy**:
@@ -100,10 +105,10 @@ ctest --test-dir build/cmake --output-on-failure
      - Instanced buildings (`plop`, `plop_connecting`, `traffic_plop`, `network_provider_plop`): `isSingleton() == false`, `clone()` heap-allocates and registers a new instance in `registry`.
    - **`instance_registry registry`**: Tracks instances with an $O(1)$ `instanceById` lookup map and a `placeable` prototype list.
 4. **Controls**:
-   - Panning: Arrow keys or `w`/`a`/`s`/`d` (when not in placement mode).
-   - Zoom: `,` (zoom in), `.` (zoom out), `/` (reset scale to 4).
+   - Panning: Arrow keys or `w`/`a`/`s`/`d` (scale-aware, clamped to map bounds when not in placement mode).
+   - Camera: `,` (zoom in), `.` (zoom out), `/` (reset zoom to 4), `c` (recenter on selector).
    - Modes: `i` (placement mode), `u` (water pipe view), `o` (debug info overlay), `j` (stats/RCI bars), `l` (plops only), `k` (advance month), `0` (re-init map), `q`/`ESC` (quit).
-   - Placement mode (`i`): `w`/`a`/`s`/`d` move selector, `W`/`A`/`S`/`D` resize selection, `1`/`2` cycle placeables, `z` place, `x` destroy.
+   - Placement mode (`i`): `w`/`a`/`s`/`d` move selector (clamped to map), `W`/`A`/`S`/`D` resize selection, `1`/`2` cycle placeables, `z` place, `x` destroy.
 
 ---
 
@@ -119,6 +124,6 @@ ctest --test-dir build/cmake --output-on-failure
 ## Agent Workflow Guidelines
 
 - **Follow the roadmap**: Check [docs/PLAN.md](docs/PLAN.md) and prefer small, focused changes aligned with the current phase.
-- **Preserve external API boundaries**: Never modify files outside the workspace (`../console`, `../imgcat`). Update `tests/mocks/` only if new external symbols are consumed.
+- **Preserve submodule boundaries**: Never modify files inside `external/console` or `external/imgcat`. Update `tests/mocks/` only if new external symbols are consumed.
 - **Keep git clean**: Never commit `build/`, compiled binaries (`consolecity*`, `*.o`), `log.txt`, `*.log`, `callgrind.out.*`, or `perf.data`.
 - **Update documentation**: When changing architecture, file layout, build commands, controls, or completing plan milestones, update `AGENTS.md`, `docs/ARCHITECTURE.md`, and `docs/PLAN.md` in the same change.

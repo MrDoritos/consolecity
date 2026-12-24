@@ -6,6 +6,7 @@
 
 #include "math/geometry.h"
 #include "platform/graphics_backend.h"
+#include "render/camera.h"
 #include "render/sprite.h"
 #include "render/target.h"
 #include "ui/display.h"
@@ -269,6 +270,64 @@ static void test_water_pipes_and_network_balancing() {
 	game.shutdown();
 }
 
+static void test_camera_projection_and_culling() {
+	Camera cam;
+	cam.setViewport({0, 0, 120, 40});
+	cam.cellAspect = 2.0f;
+	cam.setZoom(8.0f);
+	cam.centerOn(posf{25.0f, 30.0f});
+
+	// Target must map directly to viewport center at every zoom level
+	for (float z : {1.0f, 4.0f, 10.0f, 24.0f}) {
+		cam.setZoom(z);
+		posf center = cam.worldToScreen(cam.target);
+		assert(std::fabs(center.x - 60.0f) < 0.001f);
+		assert(std::fabs(center.y - 20.0f) < 0.001f);
+	}
+
+	// Exact round-trip world <-> screen for both TTY (2.0) and pixel/GPU (1.0) aspects
+	for (float aspect : {2.0f, 1.0f}) {
+		cam.cellAspect = aspect;
+		cam.setZoom(6.0f);
+		posf sample{17.25f, 42.75f};
+		posf scr = cam.worldToScreen(sample);
+		posf back = cam.screenToWorld(scr);
+		assert(std::fabs(back.x - sample.x) < 0.001f);
+		assert(std::fabs(back.y - sample.y) < 0.001f);
+	}
+
+	// Zoom clamping
+	cam.cellAspect = 2.0f;
+	cam.setZoom(100.0f);
+	assert(cam.zoom == cam.maxZoom);
+	assert(!cam.zoomBy(1.0f));
+	cam.setZoom(-5.0f);
+	assert(cam.zoom == cam.minZoom);
+	assert(!cam.zoomBy(-1.0f));
+
+	// Screen-space panning moves projected target in the expected screen direction
+	cam.setZoom(8.0f);
+	cam.centerOn(posf{50.0f, 50.0f});
+	posf before = cam.worldToScreen(posf{50.0f, 50.0f});
+	cam.panScreenSteps(1, 0); // pan right -> world (50,50) moves left on screen
+	posf afterRight = cam.worldToScreen(posf{50.0f, 50.0f});
+	assert(afterRight.x < before.x);
+	assert(std::fabs(afterRight.y - before.y) < 0.001f);
+
+	// Map clamping
+	cam.centerOn(posf{-50.0f, 200.0f});
+	cam.clampToMap({0, 0, 100, 100});
+	assert(cam.target.x == 0.0f && cam.target.y == 100.0f);
+
+	// Visible tile bounds cull tightly when zoomed in, while keeping center tile in bounds
+	cam.setZoom(10.0f);
+	cam.centerOn(sizei{50, 50, 1, 1});
+	sizei visible = cam.visibleTileBounds({0, 0, 100, 100}, 3);
+	assert(visible.contains(posi{50, 50}));
+	assert(visible.area() < 100 * 100);
+	assert(visible.area() > 0);
+}
+
 static void test_display_and_targets_smoke() {
 	logFile = nullptr;
 	gfx::initColorMapper();
@@ -307,6 +366,7 @@ int main() {
 	RUN_TEST(test_pixel_image_and_sprites);
 	RUN_TEST(test_place_destroy_and_stale);
 	RUN_TEST(test_water_pipes_and_network_balancing);
+	RUN_TEST(test_camera_projection_and_culling);
 	RUN_TEST(test_display_and_targets_smoke);
 	printf("All %d unit tests passed!\n", testsPassed);
 	return 0;

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 
+#include "render/camera.h"
 #include "world/game.h"
 
 instance_registry registry;
@@ -172,16 +173,7 @@ void network_provider::onNetworkEvent(tileEvent e) {
 }
 
 sizei tileBase::getRenderArea(sizei size) {
-	posf aspect = posf{getWidth(), getHeight()};
-	float ystart = getOffsetY(static_cast<float>(size.x - 1), static_cast<float>(size.y + size.height));
-
-	sizei renderbox;
-	renderbox.x = static_cast<int>(getOffsetX(static_cast<float>(size.x), static_cast<float>(size.y)) * aspect.x);
-	renderbox.y = static_cast<int>(ystart * aspect.y);
-	renderbox.width = static_cast<int>(aspect.x);
-	renderbox.height = static_cast<int>(aspect.y);
-
-	return renderbox;
+	return mainCamera.getTileRenderArea(size);
 }
 
 void tileBase::getConnections(tileEvent e, bool *con) {

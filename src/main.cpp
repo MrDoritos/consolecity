@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -8,6 +9,7 @@
 #ifndef CONSOLECITY_HEADLESS_TEST
 #include <ncurses.h>
 #endif
+#include "render/camera.h"
 #include "render/sprite.h"
 #include "render/target.h"
 #include "ui/display.h"
@@ -39,6 +41,16 @@ static void cleanupexit() {
 	exit(0);
 }
 
+static void moveSelectorClamped(posi nextPos) {
+	sizei map = game.getMapSize();
+	sizei sel = tileSelector.selected.size;
+	int maxX = std::max(0, map.width - sel.width);
+	int maxY = std::max(0, map.height - sel.height);
+	nextPos.x = std::clamp(nextPos.x, 0, maxX);
+	nextPos.y = std::clamp(nextPos.y, 0, maxY);
+	tileSelector.setPos(nextPos);
+}
+
 int wmain() {
 	logFile = fopen("log.txt", "a");
 	if (!logFile) {
@@ -65,6 +77,7 @@ int wmain() {
 	immediateTarget = new adv_target();
 	mainTarget = new buffer_target(immediateTarget->getSize());
 	activeTarget = mainTarget;
+	mainCamera.setViewport(immediateTarget->getSize());
 
 	fprintf(logFile, "[%li] Set advanced console up\n", static_cast<long>(time(nullptr)));
 
@@ -80,6 +93,10 @@ int wmain() {
 	fprintf(logFile, "[%li] Game loop\n", static_cast<long>(time(nullptr)));
 
 	while (true) {
+		if (adv::isNewSize()) {
+			graphicsUpdate = true;
+		}
+
 		key = console::readKeyAsync();
 
 		if (HASKEY(key, VK_ESCAPE) || HASKEY(key, 'q')) {
@@ -94,37 +111,31 @@ int wmain() {
 			handledPlacementKey = true;
 			switch (key) {
 				case 'w':
-					tileSelector.setPos(tileSelector.selected.size.north());
-					viewY += yfact * yfact;
-					viewX += xfact * xfact;
+					moveSelectorClamped(area.north());
 					break;
 				case 's':
-					tileSelector.setPos(tileSelector.selected.size.south());
-					viewY -= yfact * yfact;
-					viewX -= xfact * xfact;
+					moveSelectorClamped(area.south());
 					break;
 				case 'd':
-					tileSelector.setPos(tileSelector.selected.size.east());
-					viewX -= xfact * xfact;
-					viewY += yfact * yfact;
+					moveSelectorClamped(area.east());
 					break;
 				case 'a':
-					tileSelector.setPos(tileSelector.selected.size.west());
-					viewX += xfact * xfact;
-					viewY -= yfact * yfact;
+					moveSelectorClamped(area.west());
 					break;
 				case 'W':
-					if (tileSelector.selected.size.height > 1)
+					if (area.height > 1)
 						tileSelector.setArea(area.add(sizei(0, 0, 0, -1)));
 					break;
 				case 'S':
-					tileSelector.setArea(area.add(sizei(0, 0, 0, 1)));
+					if (area.y + area.height < tileMapHeight)
+						tileSelector.setArea(area.add(sizei(0, 0, 0, 1)));
 					break;
 				case 'D':
-					tileSelector.setArea(area.add(sizei(0, 0, 1, 0)));
+					if (area.x + area.width < tileMapWidth)
+						tileSelector.setArea(area.add(sizei(0, 0, 1, 0)));
 					break;
 				case 'A':
-					if (tileSelector.selected.size.width > 1)
+					if (area.width > 1)
 						tileSelector.setArea(area.add(sizei(0, 0, -1, 0)));
 					break;
 				case 'z':
@@ -162,50 +173,64 @@ int wmain() {
 		bool handledGlobalKey = true;
 		switch (key) {
 			case VK_RIGHT:
-				viewX--;
+				mainCamera.panScreenSteps(1, 0);
+				mainCamera.clampToMap(game.getMapSize());
 				break;
 			case VK_UP:
-				viewY++;
+				mainCamera.panScreenSteps(0, -1);
+				mainCamera.clampToMap(game.getMapSize());
 				break;
 			case VK_LEFT:
-				viewX++;
+				mainCamera.panScreenSteps(-1, 0);
+				mainCamera.clampToMap(game.getMapSize());
 				break;
 			case VK_DOWN:
-				viewY--;
+				mainCamera.panScreenSteps(0, 1);
+				mainCamera.clampToMap(game.getMapSize());
 				break;
 			case 'w':
-				if (!placementMode)
-					viewY++;
-				else
+				if (!placementMode) {
+					mainCamera.panScreenSteps(0, -1);
+					mainCamera.clampToMap(game.getMapSize());
+				} else {
 					handledGlobalKey = false;
+				}
 				break;
 			case 'a':
-				if (!placementMode)
-					viewX++;
-				else
+				if (!placementMode) {
+					mainCamera.panScreenSteps(-1, 0);
+					mainCamera.clampToMap(game.getMapSize());
+				} else {
 					handledGlobalKey = false;
+				}
 				break;
 			case 's':
-				if (!placementMode)
-					viewY--;
-				else
+				if (!placementMode) {
+					mainCamera.panScreenSteps(0, 1);
+					mainCamera.clampToMap(game.getMapSize());
+				} else {
 					handledGlobalKey = false;
+				}
 				break;
 			case 'd':
-				if (!placementMode)
-					viewX--;
-				else
+				if (!placementMode) {
+					mainCamera.panScreenSteps(1, 0);
+					mainCamera.clampToMap(game.getMapSize());
+				} else {
 					handledGlobalKey = false;
+				}
 				break;
 			case ',':
-				scale++;
+				handledGlobalKey = mainCamera.zoomBy(1.0f);
 				break;
 			case '.':
-				if (scale > 1.0f)
-					scale--;
+				handledGlobalKey = mainCamera.zoomBy(-1.0f);
 				break;
 			case '/':
-				scale = 4.0f;
+				handledGlobalKey = mainCamera.setZoom(4.0f);
+				break;
+			case 'c':
+				mainCamera.centerOn(tileSelector.selected.size);
 				break;
 			case '0':
 				game.init({0, 0, tileMapWidth, tileMapHeight});

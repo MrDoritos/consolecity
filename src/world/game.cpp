@@ -3,6 +3,8 @@
 #include <cstdlib>
 #include <ctime>
 
+#include "render/camera.h"
+
 tilePartial *tileMap = nullptr;
 int tileMapHeight = 100;
 int tileMapWidth = 100;
@@ -240,13 +242,11 @@ void _game::shutdown() {
 void _game::init(sizei mapsize) {
 	srand(static_cast<unsigned int>(time(nullptr)));
 
-	viewX = 1.0f;
-	viewY = 2.0f;
-
 	tileSelector.reset();
 	tileSelector.setPos({3, 3});
 
-	scale = 10.0f;
+	mainCamera.setZoom(10.0f);
+	mainCamera.centerOn(tileSelector.selected.size);
 	waterView = false;
 	placementMode = false;
 	infoMode = false;

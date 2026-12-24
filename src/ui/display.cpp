@@ -1,9 +1,11 @@
 #include "ui/display.h"
 
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 
 #include "math/geometry.h"
+#include "render/camera.h"
 #include "render/sprite.h"
 #include "world/entities.h"
 #include "world/game.h"
@@ -31,17 +33,28 @@ void displayTileMap() {
 
 	sizei screen = mainTarget->getSize();
 	sizei map = game.getMapSize();
+	constexpr int kMaxSpriteHeightUnits = 3;
 
 	activeTarget = mainTarget;
 
 	bool shouldRedrawMap = !mainTarget->is_retained_mode() || (bt && bt->shouldUpdate());
 	if (shouldRedrawMap) {
-		for (int x = map.width - 1; x >= 0; x--) {
-			for (int y = 0; y < map.height; y++) {
-				sizei renderArea = tileBase::getRenderArea({x, y, 1, 1});
-				renderArea.y -= static_cast<int>(getHeight());
+		sizei visible = mainCamera.visibleTileBounds(map, kMaxSpriteHeightUnits);
+		int tileH = static_cast<int>(std::lround(mainCamera.tileHeight()));
+		int tileW = static_cast<int>(std::lround(mainCamera.tileWidth()));
 
-				if (!screen.overlaps(renderArea))
+		for (int x = visible.x + visible.width - 1; x >= visible.x; x--) {
+			for (int y = visible.y; y < visible.y + visible.height; y++) {
+				sizei renderArea = tileBase::getRenderArea({x, y, 1, 1});
+				// Account for tall buildings (up to 3 units tall, 2 units wide) extending upward from anchor
+				sizei cullBox = {
+					renderArea.x,
+					renderArea.y - kMaxSpriteHeightUnits * tileH,
+					2 * tileW,
+					(kMaxSpriteHeightUnits + 1) * tileH
+				};
+
+				if (!screen.overlaps(cullBox))
 					continue;
 
 				tileComplete tc = getComplete(x, y);
@@ -75,50 +88,49 @@ void displayTileMap() {
 
 void displayXY() {
 	posf p = {getScreenOffsetX(0.2f, 0), getScreenOffsetY(0.5f, 0)};
-	posf x = getOffsetXY({4, 0}).add(-viewX, -viewY);
-	posf y = getOffsetXY({0, 4}).add(-viewX, -viewY);
-	x.x *= getCharacterYoverX();
-	y.x *= getCharacterYoverX();
+	posf origin = mainCamera.worldToScreen(mainCamera.target);
+	posf xAxis = mainCamera.worldToScreen(mainCamera.target.add(2.0f, 0.0f)).sub(origin);
+	posf yAxis = mainCamera.worldToScreen(mainCamera.target.add(0.0f, 2.0f)).sub(origin);
+
+	// Normalize axis length for HUD display regardless of zoom
+	float xLen = std::sqrt(xAxis.x * xAxis.x + xAxis.y * xAxis.y);
+	float yLen = std::sqrt(yAxis.x * yAxis.x + yAxis.y * yAxis.y);
+	if (xLen > 0.001f) {
+		xAxis.x = (xAxis.x / xLen) * 6.0f;
+		xAxis.y = (xAxis.y / xLen) * 3.0f;
+	}
+	if (yLen > 0.001f) {
+		yAxis.x = (yAxis.x / yLen) * 6.0f;
+		yAxis.y = (yAxis.y / yLen) * 3.0f;
+	}
 
 	adv::line(static_cast<int>(p.x), static_cast<int>(p.y),
-	          static_cast<int>(p.x + x.x), static_cast<int>(p.y + x.y), 'X', FRED | BBLACK);
+	          static_cast<int>(p.x + xAxis.x), static_cast<int>(p.y + xAxis.y), 'X', FRED | BBLACK);
 	adv::line(static_cast<int>(p.x), static_cast<int>(p.y),
-	          static_cast<int>(p.x + y.x), static_cast<int>(p.y + y.y), 'Y', FGREEN | BBLACK);
+	          static_cast<int>(p.x + yAxis.x), static_cast<int>(p.y + yAxis.y), 'Y', FGREEN | BBLACK);
 }
 
 void centerDisplay() {
-	sizei selected = tileSelector.selected.size;
-	posi selectedCenter = selected.center();
-	viewX = 0.0f;
-	viewY = 0.0f;
-	posf mapPos = {static_cast<float>(-selectedCenter.x), static_cast<float>(-selectedCenter.y)};
-	posf selectedOffset = getOffsetXY(mapPos);
-
-	posf tileOffset = {adv::width / 4.0f, adv::height / 2.0f};
-	viewX = selectedOffset.x + (tileOffset.x / scale);
-	viewY = selectedOffset.y + (tileOffset.y / scale);
+	mainCamera.centerOn(tileSelector.selected.size);
 }
 
 void displayEdges() {
-	float corners[] = {
-		0.5f, -0.5f,
-		tileMapWidth + 0.5f, -0.5f,
-		tileMapWidth + 0.5f, tileMapHeight - 0.5f,
-		0.5f, tileMapHeight - 0.5f,
-		0.5f, -0.5f,
+	float w = static_cast<float>(tileMapWidth);
+	float h = static_cast<float>(tileMapHeight);
+	posf corners[5] = {
+		{-0.5f, 0.5f},
+		{w - 0.5f, 0.5f},
+		{w - 0.5f, h + 0.5f},
+		{-0.5f, h + 0.5f},
+		{-0.5f, 0.5f},
 	};
-	int width = static_cast<int>(getWidth());
-	int height = static_cast<int>(getHeight());
-	for (int i = 0; i < 8; i += 2) {
-		int next = i + 2;
-		float offsetx1 = getOffsetX(corners[i + 1], corners[i]);
-		float offsety1 = getOffsetY(corners[i + 1], corners[i]);
-		float offsetx2 = getOffsetX(corners[next + 1], corners[next]);
-		float offsety2 = getOffsetY(corners[next + 1], corners[next]);
-		adv::line(static_cast<int>(offsetx1 * width), static_cast<int>(offsety1 * height),
-		          static_cast<int>(offsetx2 * width), static_cast<int>(offsety2 * height),
+	for (int i = 0; i < 4; i++) {
+		posf a = mainCamera.worldToScreen(corners[i]);
+		posf b = mainCamera.worldToScreen(corners[i + 1]);
+		adv::line(static_cast<int>(std::floor(a.x)), static_cast<int>(std::floor(a.y)),
+		          static_cast<int>(std::floor(b.x)), static_cast<int>(std::floor(b.y)),
 		          '#', FWHITE | BBLACK);
-		adv::write(static_cast<int>(offsetx1 * width), static_cast<int>(offsety1 * height),
+		adv::write(static_cast<int>(std::floor(a.x)), static_cast<int>(std::floor(a.y)),
 		           'X', FRED | BBLACK);
 	}
 }
@@ -207,9 +219,11 @@ void displayInfo() {
 		snprintf(buf, sizeof(buf), "%s: %i %i %i %i", varname, value.x, value.y, value.width, value.height);
 		adv::write(0, y++, buf);
 	};
-	printVar("viewX", viewX);
-	printVar("viewY", viewY);
-	printVar("scale", scale);
+	printVar("camTargetX", mainCamera.target.x);
+	printVar("camTargetY", mainCamera.target.y);
+	printVar("camZoom", mainCamera.zoom);
+	printSize("camViewport", mainCamera.viewport);
+	printSize("visibleTiles", mainCamera.visibleTileBounds(game.getMapSize(), 3));
 	printVar("selectorTileId", static_cast<float>(tileSelector.selectedId));
 	printSize("selectorXYWH", tileSelector.selected.size);
 	printVar("waterSupply", waterSupply);
@@ -241,11 +255,15 @@ void displayInfo() {
 }
 
 void display() {
+	if (immediateTarget) {
+		if (mainCamera.setViewport(immediateTarget->getSize()))
+			graphicsUpdate = true;
+	}
+
 	if (placementMode) {
-		float oldViewX = viewX;
-		float oldViewY = viewY;
+		posf oldTarget = mainCamera.target;
 		centerDisplay();
-		if (viewX != oldViewX || viewY != oldViewY)
+		if (mainCamera.target != oldTarget)
 			graphicsUpdate = true;
 	}
 

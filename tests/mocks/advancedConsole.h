@@ -75,6 +75,7 @@ inline void line(int x1, int y1, int x2, int y2, wchar_t ch, color_t co) {
 inline void clear() {}
 inline void draw() {}
 inline void waitForReadyFrame() {}
+inline bool isNewSize() { return false; }
 inline void setThreadState(bool) {}
 inline void setThreadSafety(bool) {}
 inline void _advancedConsoleDestruct() {}

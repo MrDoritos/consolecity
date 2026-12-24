@@ -3,7 +3,7 @@
 A phased roadmap for stabilizing, refactoring, and expanding **ConsoleCity** (`TTY CITY`) on the `dev` branch.
 
 ### Guiding Principles
-1. **Keep external dependencies external**: Do not vendor `../console` or `../imgcat` into this repository. Keep default relative paths working while allowing path overrides via build configuration.
+1. **Retain `console` & `imgcat` as git submodules**: Track `external/console` and `external/imgcat` as read-only upstream submodules (with fallback to `../console` / `../imgcat`). Keep the terminal display/input translation simple for now while keeping camera/world abstractions clean enough for future alternative targets (e.g., OpenGL).
 2. **Stabilize before scaling**: Fix UB, memory corruption, and broken core invariants before adding simulation features.
 3. **Separate simulation from terminal UI**: Decouple world state and network math from `adv::*` / `ncursesw` so simulation logic can be unit-tested headlessly.
 
@@ -51,18 +51,22 @@ A phased roadmap for stabilizing, refactoring, and expanding **ConsoleCity** (`T
 
 ---
 
-## Phase 3 — Rendering Pipeline & Retained Mode Polish (Partially Complete)
+## Phase 3 — Rendering Pipeline & Camera Polish (Complete for Terminal Target)
 
-Completed during Phase 1/2 stabilization:
-- [x] Separated world buffer (`mainTarget`) from dynamic overlays (`tileSelector` renders to `immediateTarget`).
+- [x] Separated world buffer (`mainTarget`) from dynamic overlays (`tileSelector`, edges, HUD render onto `immediateTarget`).
 - [x] Initialized `retained_target` flags (`persistent`, `render`) and added `prune_unused_retained_targets()` eviction.
-- [x] Added automatic terminal resize detection and `mainTarget->allocate(screenSize)` reallocation in `displayTileMap()`.
+- [x] Added automatic terminal resize detection (`adv::isNewSize()` + `mainCamera.setViewport()` + `mainTarget->allocate()`).
 - [x] Fixed `sprite::setAtlas()` pixel-area/dimension recalculation and `pixel_image::overlay()` alpha handling.
+- [x] Added `external/console` and `external/imgcat` git submodules with auto-detection in `Makefile` and `CMakeLists.txt`.
+- [x] Introduced backend-agnostic `Camera` (`src/render/camera.h/.cpp`):
+  - Exact invertible `worldToScreen` ↔ `screenToWorld` projection supporting configurable `cellAspect` (`2.0` TTY / `1.0` future OpenGL).
+  - Zoom-to-center (`target` stays pinned to viewport center across zoom changes) with clamped zoom `[1, 24]`.
+  - Scale-aware panning, map bounds clamping, `c` recenter hotkey, and selector map clamping.
+  - `std::floor` tile rect snapping (no 0-crossing seams), tall-sprite-aware frustum culling (`visibleTileBounds()`), and fixed `displayEdges()` border layering.
 
-Remaining in Phase 3:
-- [ ] **Evaluate & unify retained caching across entity types**: Extend or benchmark cached tile rendering across `tileable`, `plop`, and `_dirt_tile` vs direct draw into `mainTarget`.
-- [ ] **Clean up `sprite::draw()` signature**: Remove unused `atlasXYWH` parameter across callers.
-- [ ] **Camera & viewport polish**: Simplify `centerDisplay()` math so multi-tile selections frame accurately at every zoom `scale`; document `palette.csv` customization.
+Deferred for far-future multi-backend work (e.g., OpenGL target):
+- [ ] Optional `IRenderer` / `IInput` abstraction layer once simulation and gameplay loops are mature.
+- [ ] Evaluate unified retained caching across `tileable`/`plop` and remove legacy `atlasXYWH` parameter from `sprite::draw()`.
 
 ---
 

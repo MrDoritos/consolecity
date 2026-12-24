@@ -1,0 +1,6 @@
+[submodule "external/console"]
+	path = external/console
+	url = https://github.com/MrDoritos/console
+[submodule "external/imgcat"]
+	path = external/imgcat
+	url = https://github.com/MrDoritos/imgcat

@@ -14,9 +14,11 @@ consolecity/
 │   │   ├── graphics_backend.h        # Wrapper interface for color mapping & image loading
 │   │   └── graphics_backend.cpp      # Sole TU including stb_image.h & colorMapping*.h
 │   ├── math/
-│   │   ├── geometry.h                # _pos<T>, _size<T>, pixel/cpix, isometric projection API
-│   │   └── geometry.cpp              # Projection math & camera state (xfact, yfact, scale, viewX/Y)
+│   │   ├── geometry.h                # _pos<T>, _size<T>, pixel/cpix, screen-offset helpers
+│   │   └── geometry.cpp              # Viewport ratio offset helpers
 │   ├── render/
+│   │   ├── camera.h                  # Backend-agnostic isometric Camera (mainCamera)
+│   │   ├── camera.cpp                # worldToScreen/screenToWorld, zoom-to-center, culling
 │   │   ├── target.h                  # draw_target, adv_target, buffer_target, retained_target
 │   │   ├── target.cpp                # Target blitting, allocation, retained target cache/pruning
 │   │   ├── sprite.h                  # pixel_image, atlas, atlas_fragment, sprite & overlays
@@ -46,35 +48,39 @@ consolecity/
 ├── City.txt                          # Simulation & multi-network design specification (255 lines)
 ├── README.md                         # Repo overview & screenshots
 ├── Screenshot from *.png             # Historical screenshots (2022–2024)
+├── external/
+│   ├── console/                      # Git submodule (https://github.com/MrDoritos/console)
+│   └── imgcat/                       # Git submodule (https://github.com/MrDoritos/imgcat)
+├── .gitmodules                       # Submodule tracking for external/console & external/imgcat
 ├── .gitignore                        # Ignores build/, binaries, logs, profiling, .old/, .vscode/
 └── .old/                             # [gitignored] Legacy prototypes (reference only)
 ```
 
-### External Sibling Dependencies (Outside Workspace)
-These headers and translation units live outside the repository and are **not** vendored:
+### Git Submodules (`external/`)
+`external/console` and `external/imgcat` are retained as upstream legacy display/input submodules (with `Makefile`/`CMakeLists.txt` fallback to `../console` and `../imgcat`):
 
-| External Path | Consumed Symbols |
+| Submodule Path | Consumed Symbols |
 | --- | --- |
-| `../console/advancedConsole.h` | `adv::width`, `adv::height`, `adv::write(...)`, `adv::line(...)`, `adv::clear()`, `adv::draw()`, `adv::waitForReadyFrame()`, `adv::error(...)`, `adv::setThreadState(...)`, `adv::setThreadSafety(...)`, `adv::_advancedConsoleDestruct()`, `console::readKeyAsync()`, `color_t`, `HASKEY`, `VK_ESCAPE`, `VK_LEFT`/`RIGHT`/`UP`/`DOWN`, `F*`/`B*` color masks, `wmain()` entry hook |
-| `../console/advancedConsole.cpp` | Compiled via `Makefile` / `CMakeLists.txt` |
-| `../console/console.linux.cpp` | Compiled via `Makefile` / `CMakeLists.txt`; links `-lncursesw -lpthread` |
-| `../imgcat/colorMappingDitherFast.h` | Default color mapper (included only in `src/platform/graphics_backend.cpp`): `colormapper_init_table()`, `getDitherColored(r, g, b, &ch, &co)` |
-| `../imgcat/colorMappingPalette.h` | Alternate mapper under `-DTEST_MAPPING` (loads `palette.csv`) |
-| `../imgcat/stb_image.h` | `stbi_load(...)`, `stbi_image_free(...)` (enabled via `#define STB_IMAGE_IMPLEMENTATION` in `src/platform/graphics_backend.cpp`) |
+| `external/console/advancedConsole.h` | `adv::width`, `adv::height`, `adv::write(...)`, `adv::line(...)`, `adv::clear()`, `adv::draw()`, `adv::waitForReadyFrame()`, `adv::isNewSize()`, `adv::error(...)`, `adv::setThreadState(...)`, `adv::setThreadSafety(...)`, `adv::_advancedConsoleDestruct()`, `console::readKeyAsync()`, `color_t`, `HASKEY`, `VK_ESCAPE`, `VK_LEFT`/`RIGHT`/`UP`/`DOWN`, `F*`/`B*` color masks, `wmain()` entry hook |
+| `external/console/advancedConsole.cpp` | Compiled via `Makefile` / `CMakeLists.txt` |
+| `external/console/console.linux.cpp` | Compiled via `Makefile` / `CMakeLists.txt`; links `-lncursesw -lpthread` |
+| `external/imgcat/colorMappingDitherFast.h` | Default color mapper (included only in `src/platform/graphics_backend.cpp`): `colormapper_init_table()`, `getDitherColored(r, g, b, &ch, &co)` |
+| `external/imgcat/colorMappingPalette.h` | Alternate mapper under `-DTEST_MAPPING` (loads `palette.csv`) |
+| `external/imgcat/third_party/stb_image.h` | `stbi_load(...)`, `stbi_image_free(...)` (enabled via `#define STB_IMAGE_IMPLEMENTATION` in `src/platform/graphics_backend.cpp`) |
 
 ---
 
 ## 2. Subsystem Breakdown
 
-### 2.1 Geometry & Isometric Projection (`src/math/geometry.h/.cpp`)
+### 2.1 Geometry & Camera (`src/math/geometry.h/.cpp`, `src/render/camera.h/.cpp`)
 - **`_pos<T>`** (`posi`, `posf`): 2D vector with `operator+`/`-`, `add`/`sub`, `vecop`, cardinal helpers (`north`/`south`/`east`/`west`), `dist`/`distsq`, and `.with(...)` promotions to `_size<T>`.
 - **`_size<T>`** (`sizei`, `sizef`): Subclass of `_pos<T>` adding `width`/`height`, half-open containment (`contains(_pos)`, `contains(_size)`), full AABB `overlaps(_size)`, `center`, `end`, `area`, and flat-index `get(relX, relY)`.
 - **Character/Pixel Types**:
   - `pixel` (`_pixel<uint8_t>`): `{r, g, b, a}` RGBA pixel.
   - `cpix` (`_cc<wchar_t, color_t, color_t>`): Composed terminal cell `{ch, co, a}`.
-- **Isometric Math**:
-  - `xfact = yfact = 0.7071067812f` ($\approx \frac{\sqrt{2}}{2}$).
-  - Terminal character aspect ratio is assumed 2:1 (`getCharacterYoverX() = 2.0f`), so a tile spans `getWidth() = 2 * scale` columns by `getHeight() = scale` rows.
+- **`Camera` (`mainCamera`)**:
+  - Stores world focal `target`, clamped `zoom` (`[1, 24]`), `cellAspect` (`2.0f` for terminal cells; `1.0f` for future pixel/OpenGL targets), and active `viewport`.
+  - Exact invertible `worldToScreen` ↔ `screenToWorld` projection, zoom-to-center stability, scale-aware `panScreenSteps()`, map bounds clamping, `std::floor` seam-free tile rects, and tall-sprite-aware `visibleTileBounds()` frustum culling.
 
 ### 2.2 Rendering & Sprite Pipeline (`src/render/`)
 

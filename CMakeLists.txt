@@ -5,8 +5,20 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-set(CONSOLE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../console" CACHE PATH "Path to external console library")
-set(IMGCAT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../imgcat" CACHE PATH "Path to external imgcat library")
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/external/console/advancedConsole.h")
+    set(DEFAULT_CONSOLE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/external/console")
+else()
+    set(DEFAULT_CONSOLE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../console")
+endif()
+
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/external/imgcat/colorMap.h")
+    set(DEFAULT_IMGCAT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/external/imgcat")
+else()
+    set(DEFAULT_IMGCAT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../imgcat")
+endif()
+
+set(CONSOLE_DIR "${DEFAULT_CONSOLE_DIR}" CACHE PATH "Path to console library")
+set(IMGCAT_DIR "${DEFAULT_IMGCAT_DIR}" CACHE PATH "Path to imgcat library")
 
 option(CONSOLECITY_TEST_MAPPING "Use palette.csv color mapping (-DTEST_MAPPING)" OFF)
 option(CONSOLECITY_BUILD_TESTS "Build headless unit tests" ON)
@@ -14,6 +26,7 @@ option(CONSOLECITY_BUILD_TESTS "Build headless unit tests" ON)
 set(CONSOLECITY_CORE_SOURCES
     src/platform/graphics_backend.cpp
     src/math/geometry.cpp
+    src/render/camera.cpp
     src/render/target.cpp
     src/render/sprite.cpp
     src/world/entities.cpp
@@ -21,7 +34,12 @@ set(CONSOLECITY_CORE_SOURCES
     src/ui/display.cpp
 )
 
-if(EXISTS "${CONSOLE_DIR}/advancedConsole.h" AND EXISTS "${IMGCAT_DIR}/stb_image.h")
+set(HAS_STB_IMAGE FALSE)
+if(EXISTS "${IMGCAT_DIR}/stb_image.h" OR EXISTS "${IMGCAT_DIR}/third_party/stb_image.h")
+    set(HAS_STB_IMAGE TRUE)
+endif()
+
+if(EXISTS "${CONSOLE_DIR}/advancedConsole.h" AND HAS_STB_IMAGE)
     find_package(Threads REQUIRED)
 
     add_executable(consolecity
@@ -37,6 +55,7 @@ if(EXISTS "${CONSOLE_DIR}/advancedConsole.h" AND EXISTS "${IMGCAT_DIR}/stb_image
     target_include_directories(consolecity SYSTEM PRIVATE
         "${CONSOLE_DIR}"
         "${IMGCAT_DIR}"
+        "${IMGCAT_DIR}/third_party"
     )
 
     target_compile_options(consolecity PRIVATE -Wall -Wextra)
@@ -48,9 +67,9 @@ if(EXISTS "${CONSOLE_DIR}/advancedConsole.h" AND EXISTS "${IMGCAT_DIR}/stb_image
     target_link_libraries(consolecity PRIVATE ncursesw Threads::Threads)
 else()
     message(STATUS
-        "External graphics dependencies not found at CONSOLE_DIR='${CONSOLE_DIR}' "
-        "and IMGCAT_DIR='${IMGCAT_DIR}'. Skipping main 'consolecity' executable target; "
-        "pass -DCONSOLE_DIR=... -DIMGCAT_DIR=... to build it."
+        "Console/imgcat dependencies not found at CONSOLE_DIR='${CONSOLE_DIR}' "
+        "and IMGCAT_DIR='${IMGCAT_DIR}'. Run 'git submodule update --init' or "
+        "pass -DCONSOLE_DIR=... -DIMGCAT_DIR=... to build 'consolecity'."
     )
 endif()
 
@@ -68,7 +87,6 @@ if(CONSOLECITY_BUILD_TESTS)
     )
 
     target_compile_definitions(consolecity_tests PRIVATE CONSOLECITY_HEADLESS_TEST)
-
     target_compile_options(consolecity_tests PRIVATE -Wall -Wextra)
 
     add_test(NAME consolecity_tests COMMAND consolecity_tests)

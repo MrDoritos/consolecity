@@ -209,12 +209,6 @@ struct _pixel {
 
 using pixel = _pixel<ubyte>;
 
-extern float xfact;
-extern float yfact;
-extern float scale;
-extern float viewX;
-extern float viewY;
-
 inline cpix get_cpix(wchar_t ch, color_t co, color_t a = 255) {
 	cpix r;
 	r.ch = ch;
@@ -230,16 +224,6 @@ inline cpix empty_cpix() {
 inline cpix null_cpix() {
 	return get_cpix(0, 0, 0);
 }
-
-float getOffsetX(float x, float y);
-float getOffsetX(posf p);
-float getOffsetY(float x, float y);
-float getOffsetY(posf p);
-posf getOffsetXY(posf p);
-
-float getCharacterYoverX();
-float getWidth();
-float getHeight();
 
 float getScreenOffset(float ratio, float length, int offset_length);
 float getScreenOffsetX(float ratio, float width);
