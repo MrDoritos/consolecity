@@ -12,6 +12,7 @@ Guidance for AI coding agents working on this repository.
 - **Deep-dive docs:**
   - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — Project layout, subsystem breakdown, data layouts, and remaining technical debt.
   - [docs/PLAN.md](docs/PLAN.md) — Phased roadmap for ongoing rendering, simulation, and gameplay work on `dev`.
+  - [docs/DESIGN.md](docs/DESIGN.md) — Unified Phase 5 & Phase 6 design blueprint (emphasizing modular adaptability to future changes).
 
 ---
 

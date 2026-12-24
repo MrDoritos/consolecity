@@ -1,105 +1,69 @@
 # Development Plan (`dev` Branch)
 
-A phased roadmap for stabilizing, refactoring, and expanding **ConsoleCity** (`TTY CITY`) on the `dev` branch.
+A phased roadmap for stabilizing, refactoring, and expanding **ConsoleCity** (`TTY CITY`) on the `dev` branch. See [docs/DESIGN.md](DESIGN.md) for the full Phase 5 & Phase 6 architecture blueprint.
 
 ### Guiding Principles
-1. **Retain `console` & `imgcat` as git submodules**: Track `external/console` and `external/imgcat` as read-only upstream submodules (with fallback to `../console` / `../imgcat`). Keep the terminal display/input translation simple for now while keeping camera/world abstractions clean enough for future alternative targets (e.g., OpenGL).
-2. **Stabilize before scaling**: Fix UB, memory corruption, and broken core invariants before adding simulation features.
-3. **Separate simulation from terminal UI**: Decouple world state and network math from `adv::*` / `ncursesw` so simulation logic can be unit-tested headlessly.
+1. **Adaptable to future changes**: Every system, data layout, save format, sprite mapping, and simulation rule is designed to remain modular and adaptable to future upgrades (new art, alternative renderers like OpenGL, stochastic society/commodity rules, new game modes) without locking the architecture in.
+2. **Retain `console` & `imgcat` as git submodules**: Track `external/console` and `external/imgcat` as read-only upstream submodules (with fallback to `../console` / `../imgcat`). Keep terminal display/input translation simple while keeping camera/world abstractions clean.
+3. **Separate simulation from terminal UI**: Decouple world state and simulation math from `adv::*` / `ncursesw` so logic stays headlessly unit-testable under ASan/UBSan.
 
 ---
 
 ## Phase 1 — Critical Bug Fixes & Stabilization (Complete)
 
-- [x] **Fix comparator UB**: Replaced `piece::operator<` and `tileComplete::operator<` with strict weak ordering (`std::tie`).
-- [x] **Fix `pixel_image` memory management**:
-  - Set `stbi = true` in `pixel_image::load()` and `stbi = false` in `blank()`.
-  - Reset `textureData = nullptr` in `free_image_data()`.
-  - Clamped sampling coordinates in `sampleImage()` / `sampleComposed()`.
-  - Initialized `r.a = 255` in `get_cpix()` and `0` in `null_cpix()`.
-- [x] **Fix `game.place()` and `game.destroy()` ownership bugs**:
-  - `game.place()` writes `c->copyState(tp)` and callers pass prototypes instead of pre-cloning.
-  - `game.destroy()` clears every tile across `livePlop->size` and guards against double-free.
-  - Fixed `tileBase::stale()` (removed null-`this` UB and plop fallthrough bug).
-- [x] **Fix geometry & bitfield bugs**:
-  - Fixed `_size::contains(_size)` for half-open bounds, `_size::overlaps(_size)` full AABB test, and `_pos::operator+`/`-`.
-  - Fixed `tilePartial::getAnimationProgress()` precedence and added `clearUnderground()` / fixed `setUnderground(0)`.
-  - Switched `tilePartial` to fixed-width integer types and separated `plopId` from `data.a[4..7]`.
-- [x] **Fix input, HUD, and initialization bugs**:
-  - Unified `graphicsUpdate` dirty flagging across placement & global key switches in `wmain()`.
-  - Clamped `'W'` shrink logic so selector height stays $\ge 1$.
-  - Applied `'z'`/`'x'` water pipe placement/destruction across the entire `tileSelector.selected.size` area.
-  - Fixed `displayInfo()` printing `health` (was `environment`) and replaced UB pointer indexing in `displayStats()`.
-  - Replaced placement-new `selector` leak with `tileSelector.reset()`, removed duplicate grass-fill pass in `game.init()`, and cleaned up resources + `fclose(logFile)` in `cleanupexit()`.
-
----
+- [x] Fixed `piece`/`tileComplete` comparator UB, `pixel_image` `stbi` allocator mismatch & coordinate clamping, `game.place()`/`destroy()` ownership & multi-tile cleanup, `tileBase::stale()`, `_size::contains`/`overlaps`, `tilePartial` fixed-width types & `plopId` separation, underground pipe clearing, and input/HUD bugs.
 
 ## Phase 2 — Build System, Modularization & Headless Testing (Complete)
 
-- [x] **Added `Makefile` & `CMakeLists.txt` (and updated `command.sh`)**:
-  - Configurable `CONSOLE_DIR ?= ../console` and `IMGCAT_DIR ?= ../imgcat`.
-  - Targets: `all`, `debug` (ASan/UBSan), `palette` (`-DTEST_MAPPING`), `test` (headless ASan/UBSan unit tests), `clean`, `help`, plus CTest integration in `CMakeLists.txt`.
-- [x] **Resolved ODR violations & split monolithic files into `src/`**:
-  - Isolated `stb_image.h` and `colorMapping*.h` into `src/platform/graphics_backend.cpp`.
-  - Split engine into `src/math/`, `src/render/`, `src/world/`, `src/ui/`, and `src/main.cpp`.
-  - Eliminated Static Initialization Order Fiasco via `getMainAtlas()`.
-- [x] **Upgraded `instance_registry` lookup from $O(N)$ to $O(1)$**:
-  - Added `instanceById` hash map synchronized in `addInstance()` / `removeInstance()`.
-- [x] **Added headless unit tests (`tests/unit_tests.cpp` + `tests/mocks/`)**:
-  - 7 unit test suites covering geometry, strict weak ordering, `tilePartial` bitfields, image/sprite/retained targets, entity placement/destruction/`stale()`, water pipe/network balancing, and display/resize smoke tests.
-- [x] **Normalized line endings**: All `src/` files use LF with `.editorconfig` enforced.
-
----
+- [x] Added `Makefile`, `CMakeLists.txt` (CTest), `.editorconfig`, `src/` modular layout, `graphics_backend.cpp` external header isolation, $O(1)$ `instance_registry`, and headless `tests/unit_tests.cpp` + `tests/mocks/`.
 
 ## Phase 3 — Rendering Pipeline & Camera Polish (Complete for Terminal Target)
 
-- [x] Separated world buffer (`mainTarget`) from dynamic overlays (`tileSelector`, edges, HUD render onto `immediateTarget`).
-- [x] Initialized `retained_target` flags (`persistent`, `render`) and added `prune_unused_retained_targets()` eviction.
-- [x] Added automatic terminal resize detection (`adv::isNewSize()` + `mainCamera.setViewport()` + `mainTarget->allocate()`).
-- [x] Fixed `sprite::setAtlas()` pixel-area/dimension recalculation and `pixel_image::overlay()` alpha handling.
-- [x] Added `external/console` and `external/imgcat` git submodules with auto-detection in `Makefile` and `CMakeLists.txt`.
-- [x] Introduced backend-agnostic `Camera` (`src/render/camera.h/.cpp`):
-  - Exact invertible `worldToScreen` ↔ `screenToWorld` projection supporting configurable `cellAspect` (`2.0` TTY / `1.0` future OpenGL).
-  - Zoom-to-center (`target` stays pinned to viewport center across zoom changes) with clamped zoom `[1, 24]`.
-  - Scale-aware panning, map bounds clamping, `c` recenter hotkey, and selector map clamping.
-  - `std::floor` tile rect snapping (no 0-crossing seams), tall-sprite-aware frustum culling (`visibleTileBounds()`), and fixed `displayEdges()` border layering.
-
-Deferred for far-future multi-backend work (e.g., OpenGL target):
-- [ ] Optional `IRenderer` / `IInput` abstraction layer once simulation and gameplay loops are mature.
-- [ ] Evaluate unified retained caching across `tileable`/`plop` and remove legacy `atlasXYWH` parameter from `sprite::draw()`.
-
----
+- [x] Layered world buffer (`mainTarget`) vs dynamic overlays (`immediateTarget`), retained target lifecycle/pruning, terminal resize handling (`adv::isNewSize()`), `external/console` & `external/imgcat` submodules, and backend-agnostic `Camera` (`worldToScreen`/`screenToWorld`, zoom-to-center, scale-aware pan, map clamping, tall-sprite frustum culling).
 
 ## Phase 4 — Core Simulation & Utility Networks (`City.txt`) (Complete)
 
-- [x] **Cleaned up legacy simulation code**: Replaced raw-pointer `network_provider`/`network_value`/`network_provider_plop`, template `balanceNetworks()`, and scattered globals with `src/sim/` (`SimClock`, `ResourcePort`, `UtilityNode`, `CityStats`, `ServiceFieldGrid`, `Simulation`).
-- [x] **Real-time simulation clock (`src/sim/sim_clock.h/.cpp`)**:
-  - Replaced frame-counted `microday` with monotonic delta-time accumulator (`SimClock`), adding pause (`Space`), speed stepping (`-`/`=` for `1x`/`2x`/`4x`), and `k` (skip month), displayed beside `Y/M/D`.
-- [x] **Multi-network utility engine (`src/sim/simulation.h/.cpp`)**:
-  - **Road connectivity**: Marks road access within 2 tiles of roads/streets and tracks building `roadConnected`.
-  - **Power** (SimCity-style hybrid grid): Conducts across adjacent plops and transmits wirelessly across `power_line_plop` pylons within radius 5 (using `textures.png` `(5,4)` + overhead links in Power view) from `power_plant_plop` (true 2×3 isometric placeholder) with **even distribution** and storage buffering.
-  - **Water** (FCFS via underground pipes): Iterative BFS over `UNDERGROUND_WATER_PIPE`; pumps with `requiresPowerForWater` scale output by `powerRatio` (stopping when unpowered); serves consumers **first-come-first-serve** by distance and updates `setWater()` radius.
-  - **Radial service fields (`ServiceFieldGrid`)**: Per-tile `Pollution`, `Crime`, `Health`, `Education`, and `LandValue` with radial falloff aggregated into live `CityStats` (`j` overlay).
-- [x] **Warning icons & multi-mode overlays**:
-  - Floating pulsing `no_power_sprite` `(7,0)`, `no_water_sprite` `(6,0)`, and `no_road_sprite` `(6,1)` icons above underserved buildings in Normal view.
-  - `u` cycles `Normal` → `Water` → `Power` → `Services` with procedural placeholder tiles, plus active tool name/size banner in placement mode.
-- [x] **Headless unit test coverage**: Added tests for `SimClock`, Power→Water dependency, FCFS water shortage, road access, radial service fields, and all 4 overlay views (10/10 passing under ASan/UBSan).
+- [x] Replaced legacy raw-pointer network classes with `src/sim/` (`SimClock`, `ResourcePort`/`UtilityNode`, `CityStats`, `ServiceFieldGrid`, `Simulation`).
+- [x] Implemented dependency-ordered `Road → Power (hybrid + radius-5 pylon links) → Water (power-dependent FCFS) → Services` pipeline, pulsing `no_power`/`no_water`/`no_road` icons, multi-mode `OverlayView` (`u`), and `2×3` isometric power plant placeholder.
 
 ---
 
-## Phase 5 — Gameplay Loop, Persistence & UX
+## Phase 5 — Gameplay Loop, Economy, UI & Persistence (In Progress)
 
-- [ ] **Zoning & Growth**:
-  - [x] Residential (green), Commercial (blue), and Industrial (yellow/amber) zone tools with Low/Medium/High density (`3` key), color-masked from `textures.png` `(2,2)` edge, `(3,2)` facing arrow, and `(3,3)` diamond fill + density patterns and centered `L`/`M`/`H` labels.
-  - [x] Automatic road-facing orientation (`updateAllZoneFacings()`) and SimCity-style auto-generated streets on expanded zone selections (`w >= 5 || h >= 5`) with live selector preview.
-  - [ ] Re-enable R/C/I capacity/job aggregation and demand drivers influenced by utilities, traffic, land value, crime, health, and education.
-  - [ ] Implement random-tick construction & building level progression using `textures.png` building sprites.
-- [ ] **City Economy & Budget**:
-  - Add city treasury, build/demolish costs, tax revenue, and monthly upkeep (`network_provider::monthlyCost` and `funding` efficiency scaling).
-- [ ] **Save / Load Cities**:
-  - Versioned map serialization format saving map dimensions, terrain tiles, underground infrastructure, plop instances, calendar date, and treasury.
-- [ ] **Terminal UI Enhancements**:
-  - Bottom status bar showing active tool name, footprint size, cost, treasury, population, date, and simulation speed.
-  - Toggleable help overlay (`h` / `?`) listing all keybindings.
-  - Tool categories (Terrain, Roads, Water, Power, Zones, Civics, Bulldoze) instead of a flat linear `1`/`2` cycle.
-  - Keyboard drag-and-drop line placement for linear infrastructure (roads, power lines, water pipes).
+Detailed specification in [docs/DESIGN.md](DESIGN.md).
+
+### Milestone 5.1 — Zone Growth, Consolidation & Stochastic Foundation
+- [x] R/C/I zone tools (`Residential`, `Commercial`, `Industrial`) with `Low`/`Med`/`High` density (`3` key), color-masked sprites from `textures.png` `(2,2)`/`(3,2)`/`(3,3)` + patterns & `L`/`M`/`H` labels, automatic road facing, SimCity-style auto-streets (`w/h >= 5`), 4-way anchored `W`/`A`/`S`/`D` expand, and zone-switch size preservation.
+- [ ] Value-typed `BuildingProfile` (forward-compatible with Phase 6 stochastic distributions) and swappable `BuildingCatalog` with R/C/I + construction + abandoned placeholder sprites.
+- [ ] Extend powered-grid reach to adjacent/nearby zoned tiles so empty zoned lots can ignite development.
+- [ ] Probabilistic lot spawning, construction stage progression (`animationProgress`), Med/High consolidation into `2×1` and `2×2` buildings, utility-gated growth (Low Res/Ind: Road+Power; Med/High & all Com: Road+Power+Water), and probabilistic abandonment/recovery.
+- [ ] Live R/C/I population, jobs, capacity, and demand feedback loop driving `CityStats` and HUD bars.
+
+### Milestone 5.2 — Economy Modes & Core Civic Services
+- [ ] `EconomyMode` (`Sandbox` default until Game Menu exists, `Minimal`, `FullFinance`: treasury, build/demolish costs, R/C/I tax rates, department funding sliders, municipal bonds/loans, interest, bankruptcy/bailout).
+- [ ] 5 core civic buildings (Police Station, Fire Station, Clinic, School, Park) with procedural placeholders, radial `ServiceFieldGrid` emitters, and monthly upkeep.
+
+### Milestone 5.3 — Categorized Terminal UI, Menu Mouse Support & Panels
+- [ ] Categorized toolbar (`Zones`, `Roads`, `Power`, `Water`, `Civics`, `Terrain`, `Bulldoze`) + persistent compact top/bottom HUD.
+- [ ] Opt-in `ncurses` mouse click support strictly for menus/toolbars (zero changes to `external/console`, 100% keyboard parity; map placement stays keyboard-driven).
+- [ ] Interactive panels: Query (`?`) inspector, Budget (`b`), Help (`h`), and Game Menu (`m`/`Esc`).
+
+### Milestone 5.4 — Save / Load Persistence
+- [ ] Versioned human-readable `.city` text format (key-value header + compact/RLE tile rows + plops/profiles/clock/economy/camera) with quick-save/load hotkeys and `saves/` menu browser.
+
+---
+
+## Phase 6 — Stochastic Citizen/Corporation Society & Full `City.txt` Commodity Economy
+
+Detailed specification in [docs/DESIGN.md](DESIGN.md).
+
+- [ ] Per-building $O(1)$ statistical distributions seeded from citizen archetypes (`Homesteader`, `WorkingFamily`, `Overextended`, `WealthHoarder`, `Affluent`) with decoupled Wealth / Spending / Off-Grid axes and monthly shock drift.
+- [ ] Full corporate competition (`FirmProfile`: `Local Startup`, `Franchise`, `Speculator`, `Resilient`), cash reserves, bankruptcies, footprint consolidation, and district tax-yield/lobbying dynamics.
+- [ ] Full [City.txt](City.txt) commodity graph (`Coal`, `Oil`, `Iron`, `Sand`, `Wood` deposits → `Steel`, `Plastic`, `Glass`, `Silicon`, `Paper/Furniture`, `Manufacturing`, `Electronics`, `High-Tech`, `Cars`), fuel-consuming power plants, met-needs resource efficiency feedback, and regional import/export market.
+- [ ] Observability: Query (`?`) archetype/reserves/deposit card, Economy/Commodity/Society ledger overlay, and 1-line City Events ticker.
+
+---
+
+## Deferred / Far-Future Work
+- [ ] Keyboard drag-and-drop line placement for linear infrastructure (roads, power lines, water pipes).
+- [ ] Optional `IRenderer` / `IInput` abstraction and OpenGL / graphical display target.
