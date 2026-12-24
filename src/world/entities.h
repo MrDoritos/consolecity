@@ -175,6 +175,9 @@ struct tileBase : public tileEventHandler {
 	virtual bool isResizable() const {
 		return resizable;
 	}
+	virtual ZoneType getZoneType() const {
+		return ZoneType::None;
+	}
 	virtual void setSize(tileEvent e) { (void)e; }
 	virtual tilePartial getDefaultState() {
 		tilePartial partial;
@@ -331,6 +334,8 @@ struct selector : public tile {
 	tilePartial state;
 	tileComplete selected;
 	int selectedId = 0;
+	posi anchorPos{0, 0};
+	posi dragOffset{0, 0};
 
 	void reset();
 	void set(int i);
@@ -341,6 +346,7 @@ struct selector : public tile {
 	void setSize(tileEvent e) override { setArea(e.size); }
 	void setArea(sizei p);
 	void setPos(posi p);
+	bool resizeBy(int dx, int dy);
 	void next() { set(selectedId + 1); }
 	void prev() { set(selectedId - 1); }
 
@@ -350,6 +356,9 @@ struct selector : public tile {
 		(void)e;
 		render();
 	}
+
+private:
+	void applyArea(sizei p, bool resetAnchor);
 };
 
 struct _dirt_tile : public tile {
@@ -374,6 +383,29 @@ struct _water_pipe_tile : public tileable {
 			e.partial->clearUnderground(UNDERGROUND_WATER_PIPE);
 	}
 };
+
+struct zone_tile : public tile {
+	ZoneType zoneType;
+
+	zone_tile(ZoneType type, const char *zoneName);
+
+	ZoneType getZoneType() const override { return zoneType; }
+	void copyState(tilePartial *tp) override;
+	void render(tileEvent e) override;
+
+	static void renderZoneCell(sizei area, draw_target *target,
+	                           ZoneType zt, ZoneDensity zd,
+	                           const bool drawEdge[4],
+	                           bool hasFacing, int facing,
+	                           bool drawLabel);
+};
+
+extern ZoneDensity selectedZoneDensity;
+void cycleZoneDensity();
+
+extern zone_tile res_zone_tile;
+extern zone_tile com_zone_tile;
+extern zone_tile ind_zone_tile;
 
 extern plop power_plant_plop;
 extern plop power_line_plop;

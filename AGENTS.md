@@ -31,6 +31,7 @@ Guidance for AI coding agents working on this repository.
 | `src/world/tile_data.h` | `EVENT`/`FLAG` enums, `OverlayView` (`Normal`/`Water`/`Power`/`Services`), and `tilePartial` cell state. |
 | `src/world/entities.h/.cpp` | `piece`, `tileComplete`, `tileEvent`, `instance_registry` ($O(1)$ ID map), `tileBase`/`tile`/`plop` hierarchy (with embedded `UtilityNode`), `selector`, and prototypes. |
 | `src/world/game.h/.cpp` | `util` loops, `_game` (`init`, `place`, `destroy`, `fireEvent`, `shutdown`), and tile accessors. |
+| `src/world/zoning.h/.cpp` | Zone placement planner (`planZonePlacement()` auto-streets on `w/h >= 5`) and road-facing solver (`computeZoneFacing()`, `updateAllZoneFacings()`). |
 | `src/ui/display.h/.cpp` | `displayTileMap()`, `displayWarnings()`, `displayStats()`, `displayInfo()`, `displayDate()`, `displayEdges()`, and `display()`. |
 | `src/main.cpp` | `cleanupexit()` and `wmain()` entry point, input handling, and simulation loop. |
 | `tests/unit_tests.cpp` | Headless unit test suite (runs under ASan/UBSan with no TTY or external deps). |
@@ -115,7 +116,7 @@ ctest --test-dir build/cmake --output-on-failure
    - Camera: `,` (zoom in), `.` (zoom out), `/` (reset zoom to 4), `c` (recenter on selector).
    - Simulation: `Space` (pause/resume), `-` (slower / pause), `=` or `+` (faster up to `4x`), `k` (skip month).
    - Modes: `i` (placement mode), `u` (cycle overlays: Normal → Water → Power → Services), `o` (debug info overlay), `j` (stats/RCI bars), `l` (plops only), `0` (re-init map), `q`/`ESC` (quit).
-   - Placement mode (`i`): `w`/`a`/`s`/`d` move selector (clamped to map), `W`/`A`/`S`/`D` resize bulk-resizable tools (terrain, water, pools, future zones — fixed for pipes, utilities, roads, and buildings), `1`/`2` cycle placeables, `z` place (pipes in Water overlay), `x` destroy.
+   - Placement mode (`i`): `w`/`a`/`s`/`d` move selector (clamped to map), `W`/`A`/`S`/`D` resize bulk-resizable tools (terrain, water, pools, R/C/I zones — fixed for pipes, utilities, roads, and buildings), `1`/`2` cycle placeables, `3` cycle zone density (`Low`/`Med`/`High`), `z` place (pipes in Water overlay; auto-generates streets on `w/h >= 5` zones), `x` destroy.
 
 ---
 

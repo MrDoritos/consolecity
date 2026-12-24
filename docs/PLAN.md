@@ -90,9 +90,10 @@ Deferred for far-future multi-backend work (e.g., OpenGL target):
 ## Phase 5 — Gameplay Loop, Persistence & UX
 
 - [ ] **Zoning & Growth**:
-  - Implement Residential, Commercial, and Industrial zones (`ZONING_*`) with Low/Medium/High density tiers.
-  - Re-enable R/C/I capacity/job aggregation and demand drivers influenced by utilities, traffic, land value, crime, health, and education.
-  - Implement random-tick construction & building level progression using `textures.png` building sprites.
+  - [x] Residential (green), Commercial (blue), and Industrial (yellow/amber) zone tools with Low/Medium/High density (`3` key), color-masked from `textures.png` `(2,2)` edge, `(3,2)` facing arrow, and `(3,3)` diamond fill + density patterns and centered `L`/`M`/`H` labels.
+  - [x] Automatic road-facing orientation (`updateAllZoneFacings()`) and SimCity-style auto-generated streets on expanded zone selections (`w >= 5 || h >= 5`) with live selector preview.
+  - [ ] Re-enable R/C/I capacity/job aggregation and demand drivers influenced by utilities, traffic, land value, crime, health, and education.
+  - [ ] Implement random-tick construction & building level progression using `textures.png` building sprites.
 - [ ] **City Economy & Budget**:
   - Add city treasury, build/demolish costs, tax revenue, and monthly upkeep (`network_provider::monthlyCost` and `funding` efficiency scaling).
 - [ ] **Save / Load Cities**:

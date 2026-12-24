@@ -125,28 +125,16 @@ int wmain() {
 					moveSelectorClamped(area.west());
 					break;
 				case 'W':
-					if (tileSelector.canResize() && area.height > 1)
-						tileSelector.setArea(area.add(sizei(0, 0, 0, -1)));
-					else
-						handledPlacementKey = false;
+					handledPlacementKey = tileSelector.resizeBy(0, -1);
 					break;
 				case 'S':
-					if (tileSelector.canResize() && area.y + area.height < tileMapHeight)
-						tileSelector.setArea(area.add(sizei(0, 0, 0, 1)));
-					else
-						handledPlacementKey = false;
+					handledPlacementKey = tileSelector.resizeBy(0, 1);
 					break;
 				case 'D':
-					if (tileSelector.canResize() && area.x + area.width < tileMapWidth)
-						tileSelector.setArea(area.add(sizei(0, 0, 1, 0)));
-					else
-						handledPlacementKey = false;
+					handledPlacementKey = tileSelector.resizeBy(1, 0);
 					break;
 				case 'A':
-					if (tileSelector.canResize() && area.width > 1)
-						tileSelector.setArea(area.add(sizei(0, 0, -1, 0)));
-					else
-						handledPlacementKey = false;
+					handledPlacementKey = tileSelector.resizeBy(-1, 0);
 					break;
 				case 'z':
 					if (overlayView == OverlayView::Water) {
@@ -173,6 +161,15 @@ int wmain() {
 					break;
 				case '1':
 					tileSelector.prev();
+					break;
+				case '3':
+					if (overlayView != OverlayView::Water &&
+					    tileSelector.selected.parent &&
+					    tileSelector.selected.parent->getZoneType() != ZoneType::None) {
+						cycleZoneDensity();
+					} else {
+						handledPlacementKey = false;
+					}
 					break;
 				default:
 					handledPlacementKey = false;

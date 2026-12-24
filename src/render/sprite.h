@@ -160,6 +160,7 @@ struct sprite_overlay : sprite {
 };
 
 struct procedural_sprite : sprite {
+	procedural_sprite() : procedural_sprite(1, 1) {}
 	procedural_sprite(int unitW, int unitH) {
 		atlasSpriteArea = {0, 0, unitW, unitH};
 		atlasPixelArea = {0, 0, unitW * 16, unitH * 16};
@@ -178,9 +179,19 @@ struct procedural_sprite : sprite {
 
 	void initDiamond(pixel fill, pixel border);
 	void initPowerPlantPlaceholder();
+	void initMaskedFromAtlas(sprite &maskSrc, pixel color);
+	void initZoneBgFromAtlas(sprite &maskSrc, pixel fill, pixel accent, int densityLevel);
+};
+
+struct ZoneSpriteSet {
+	procedural_sprite bg;
+	procedural_sprite edge;
+	procedural_sprite arrow;
+	color_t labelColor = FWHITE | BBLACK;
 };
 
 void initPlaceholderSprites();
+void initZoneSprites();
 
 struct random_overlay : sprite_overlay {
 	random_overlay(sprite *base, sprite *overlay) : sprite_overlay(base) {
@@ -230,6 +241,11 @@ extern sprite water_well_sprite;
 extern sprite large_water_pump_sprite;
 extern sprite water_pipe_sprite;
 extern sprite water_pipe_con_sprite;
+
+extern sprite zone_edge_mask_sprite;
+extern sprite zone_dir_mask_sprite;
+extern sprite zone_bg_mask_sprite;
+extern ZoneSpriteSet zoneSprites[3][3]; // [Residential/Commercial/Industrial][Low/Medium/High]
 
 extern sprite no_water_sprite;
 extern sprite no_power_sprite;

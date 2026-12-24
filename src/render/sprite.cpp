@@ -381,6 +381,147 @@ void procedural_sprite::initPowerPlantPlaceholder() {
 	canvas.compose();
 }
 
+void procedural_sprite::initMaskedFromAtlas(sprite &maskSrc, pixel color) {
+	int w = dimensions.x;
+	int h = dimensions.y;
+	canvas.blank({w, h});
+	if (!canvas.textureData || w <= 0 || h <= 0)
+		return;
+
+	bool anyPixel = false;
+	for (int y = 0; y < h; y++) {
+		for (int x = 0; x < w; x++) {
+			float xf = (x + 0.5f) / w;
+			float yf = (y + 0.5f) / h;
+			pixel src = maskSrc.sampleImage(xf, yf);
+			if (src.a > 0) {
+				anyPixel = true;
+				int off = (y * w + x) * 4;
+				canvas.textureData[off + 0] = color.r;
+				canvas.textureData[off + 1] = color.g;
+				canvas.textureData[off + 2] = color.b;
+				canvas.textureData[off + 3] = src.a;
+			}
+		}
+	}
+
+	// Headless fallback if atlas was blank (no PNG loaded)
+	if (!anyPixel) {
+		for (int y = h / 2; y < h; y++) {
+			int x = y - h / 2;
+			if (x >= 0 && x < w) {
+				int off = (y * w + x) * 4;
+				canvas.textureData[off + 0] = color.r;
+				canvas.textureData[off + 1] = color.g;
+				canvas.textureData[off + 2] = color.b;
+				canvas.textureData[off + 3] = 255;
+			}
+		}
+	}
+
+	canvas.compose();
+}
+
+void procedural_sprite::initZoneBgFromAtlas(sprite &maskSrc, pixel fill, pixel accent, int densityLevel) {
+	int w = dimensions.x;
+	int h = dimensions.y;
+	canvas.blank({w, h});
+	if (!canvas.textureData || w <= 0 || h <= 0)
+		return;
+
+	float cx = (w - 1) * 0.5f;
+	float cy = (h - 1) * 0.5f;
+	float rx = w * 0.5f;
+	float ry = h * 0.5f;
+
+	bool anyMaskPixel = false;
+	for (int y = 0; y < h; y++) {
+		for (int x = 0; x < w; x++) {
+			float xf = (x + 0.5f) / w;
+			float yf = (y + 0.5f) / h;
+			if (maskSrc.sampleImage(xf, yf).a > 0) {
+				anyMaskPixel = true;
+				break;
+			}
+		}
+		if (anyMaskPixel)
+			break;
+	}
+
+	for (int y = 0; y < h; y++) {
+		for (int x = 0; x < w; x++) {
+			float xf = (x + 0.5f) / w;
+			float yf = (y + 0.5f) / h;
+			float d = std::fabs(x - cx) / rx + std::fabs(y - cy) / ry;
+
+			uint8_t alpha = anyMaskPixel ? maskSrc.sampleImage(xf, yf).a : (d <= 1.0f ? 255 : 0);
+			if (alpha == 0)
+				continue;
+
+			pixel out = fill;
+			if (densityLevel == 1) {
+				// Medium density: subtle diagonal hatch pattern
+				if (((x + y) % 4) == 0)
+					out = accent;
+			} else if (densityLevel >= 2) {
+				// High density: bold inner parallel frame + crisp cross-hatch
+				if ((d > 0.68f && d < 0.86f) || (((x + y) % 4 == 0) && ((x - y + 16) % 4 == 0)))
+					out = accent;
+			}
+
+			int off = (y * w + x) * 4;
+			canvas.textureData[off + 0] = out.r;
+			canvas.textureData[off + 1] = out.g;
+			canvas.textureData[off + 2] = out.b;
+			canvas.textureData[off + 3] = alpha;
+		}
+	}
+
+	canvas.compose();
+}
+
+void initZoneSprites() {
+	struct ZonePalette {
+		pixel fill;
+		pixel accent;
+		pixel edge;
+		pixel arrow;
+		color_t labelColor;
+	};
+
+	// [Residential=0, Commercial=1, Industrial=2][Low=0, Medium=1, High=2]
+	const ZonePalette palettes[3][3] = {
+		// Residential (Green)
+		{
+			{pixel(135, 220, 145), pixel(165, 240, 170), pixel(45, 165, 65),  pixel(235, 255, 235), static_cast<color_t>(FBLACK | BGREEN)},
+			{pixel(55, 185, 75),   pixel(105, 225, 120), pixel(22, 120, 38),  pixel(240, 255, 210), static_cast<color_t>(FWHITE | BGREEN)},
+			{pixel(20, 130, 42),   pixel(65, 185, 85),   pixel(10, 75, 22),   pixel(255, 255, 180), static_cast<color_t>(FYELLOW | BGREEN)},
+		},
+		// Commercial (Blue - derived from textures.png (82,99,229) & (156,164,229))
+		{
+			{pixel(156, 164, 229), pixel(185, 195, 245), pixel(82, 99, 229),  pixel(235, 245, 255), static_cast<color_t>(FBLACK | BCYAN)},
+			{pixel(82, 115, 229),  pixel(130, 160, 248), pixel(40, 62, 195),  pixel(235, 245, 255), static_cast<color_t>(FWHITE | BBLUE)},
+			{pixel(32, 55, 175),   pixel(75, 110, 230),  pixel(16, 28, 125),  pixel(220, 245, 255), static_cast<color_t>(FYELLOW | BBLUE)},
+		},
+		// Industrial (Yellow / Amber)
+		{
+			{pixel(235, 220, 120), pixel(250, 240, 160), pixel(185, 150, 30), pixel(255, 255, 225), static_cast<color_t>(FBLACK | BYELLOW)},
+			{pixel(220, 180, 42),  pixel(248, 215, 95),  pixel(160, 115, 15), pixel(255, 250, 200), static_cast<color_t>(FBLACK | BYELLOW)},
+			{pixel(175, 118, 18),  pixel(225, 168, 45),  pixel(115, 70, 10),  pixel(255, 240, 170), static_cast<color_t>(FWHITE | BYELLOW)},
+		},
+	};
+
+	for (int z = 0; z < 3; z++) {
+		for (int d = 0; d < 3; d++) {
+			const ZonePalette &pal = palettes[z][d];
+			zoneSprites[z][d].bg.initZoneBgFromAtlas(zone_bg_mask_sprite, pal.fill, pal.accent, d);
+			zoneSprites[z][d].edge.initMaskedFromAtlas(zone_edge_mask_sprite, pal.edge);
+			zoneSprites[z][d].arrow.initMaskedFromAtlas(zone_dir_mask_sprite, pal.arrow);
+			zoneSprites[z][d].labelColor = pal.labelColor;
+		}
+	}
+}
+
 void initPlaceholderSprites() {
 	power_plant_sprite.initPowerPlantPlaceholder();
 	powered_tile_sprite.initDiamond(pixel(230, 190, 35, 255), pixel(255, 235, 110, 255));
@@ -388,6 +529,7 @@ void initPlaceholderSprites() {
 	service_good_sprite.initDiamond(pixel(55, 185, 75, 255), pixel(110, 230, 120, 255));
 	service_mid_sprite.initDiamond(pixel(205, 175, 45, 255), pixel(240, 210, 95, 255));
 	service_bad_sprite.initDiamond(pixel(195, 55, 55, 255), pixel(235, 105, 95, 255));
+	initZoneSprites();
 }
 
 void simple_connecting_sprite::draw_connections(sizei area, draw_target *target,
@@ -432,6 +574,11 @@ sprite water_well_sprite(0, 4, 1, 1);
 sprite large_water_pump_sprite(0, 7, 2, 2);
 sprite water_pipe_sprite(3, 1, 1, 1);
 sprite water_pipe_con_sprite(0, 3, 1, 1);
+
+sprite zone_edge_mask_sprite(2, 2, 1, 1);
+sprite zone_dir_mask_sprite(3, 2, 1, 1);
+sprite zone_bg_mask_sprite(3, 3, 1, 1);
+ZoneSpriteSet zoneSprites[3][3];
 
 sprite no_water_sprite(6, 0, 1, 1);
 sprite no_power_sprite(7, 0, 1, 1);

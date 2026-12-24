@@ -7,6 +7,7 @@
 
 #include "render/camera.h"
 #include "sim/simulation.h"
+#include "world/zoning.h"
 
 tilePartial *tileMap = nullptr;
 int tileMapHeight = 100;
@@ -142,10 +143,12 @@ void _game::destroy(tileEvent e) {
 			}
 		}
 
-		if (tc.partial != nullptr)
+		if (tc.partial != nullptr) {
+			tc.partial->clearZone();
 			grass_tile.copyState(tc.partial);
-		else if (isInBounds(tc.size.start()))
+		} else if (isInBounds(tc.size.start())) {
 			*getPartial(tc.size.start()) = grass_tile.getDefaultState();
+		}
 	}
 	graphicsUpdate = true;
 }
@@ -163,6 +166,37 @@ void _game::place(sizei size, tileBase *base) {
 void _game::place(tileEvent e) {
 	if (e.parent == nullptr)
 		return;
+
+	// Zone placement: apply SimCity-style auto-streets for expanded selections (>= 5)
+	if (e.parent->getZoneType() != ZoneType::None) {
+		ZoneType zt = e.parent->getZoneType();
+		ZonePlacementPlan plan = planZonePlacement(e.size, zt, selectedZoneDensity);
+
+		for (const posi &sp : plan.streetTiles) {
+			if (!isInBounds(sp))
+				continue;
+			if (!isMapRoadTile(sp)) {
+				place(sp.with(1, 1), &street_plop);
+			}
+		}
+
+		for (const posi &zp : plan.zoneTiles) {
+			if (!isInBounds(zp))
+				continue;
+			destroy(zp.with(1, 1));
+			tilePartial *tp = getPartial(zp);
+			if (tp != nullptr) {
+				e.parent->copyState(tp);
+			}
+		}
+
+		updateAllZoneFacings();
+		tileEvent placeEvent = getEvent(e.size);
+		placeEvent.flags = e.flags;
+		fireEvent(placeEvent.with(PLACE));
+		graphicsUpdate = true;
+		return;
+	}
 
 	if (!e.parent->isResizable()) {
 		e.size = e.size.start().with(e.parent->getDefaultSize());
@@ -186,6 +220,7 @@ void _game::place(tileEvent e) {
 		}
 	}
 
+	updateAllZoneFacings();
 	tileEvent placeEvent = getEvent(e.size);
 	placeEvent.flags = e.flags;
 	fireEvent(placeEvent.with(PLACE));

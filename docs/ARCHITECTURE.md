@@ -28,11 +28,13 @@ consolecity/
 │   │   ├── utility.h                 # Value-typed ResourcePort, ServiceEmitter, UtilityNode
 │   │   └── simulation.h/.cpp         # Simulation, CityStats, ServiceFieldGrid, network solvers
 │   ├── world/
-│   │   ├── tile_data.h               # EVENT/FLAG enums, OverlayView, tilePartial bitfields
-│   │   ├── entities.h                # piece, tileComplete, tileEvent, registry, tile/plop hierarchy
-│   │   ├── entities.cpp              # Entity behaviors, O(1) registry, prototypes & selector
+│   │   ├── tile_data.h               # EVENT/FLAG enums, OverlayView, ZoneType/Density, tilePartial
+│   │   ├── entities.h                # piece, tileComplete, tileEvent, registry, tile/zone/plop hierarchy
+│   │   ├── entities.cpp              # Entity behaviors, O(1) registry, prototypes, zone_tile & selector
 │   │   ├── game.h                    # util loops, _game controller
-│   │   └── game.cpp                  # World init/place/destroy/events, starter city layout
+│   │   ├── game.cpp                  # World init/place/destroy/events, starter city layout
+│   │   ├── zoning.h                  # ZonePlacementPlan & road-facing solver interface
+│   │   └── zoning.cpp                # Auto-street generation (w/h >= 5) & road-facing logic
 │   └── ui/
 │       ├── display.h                 # Rendering & HUD entry points
 │       └── display.cpp               # Multi-overlay displayTileMap, displayWarnings, HUD stats/info

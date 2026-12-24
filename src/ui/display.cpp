@@ -12,6 +12,7 @@
 #include "sim/simulation.h"
 #include "world/entities.h"
 #include "world/game.h"
+#include "world/zoning.h"
 
 static unsigned int warningAnimTicks = 0;
 
@@ -300,8 +301,17 @@ void displayDate() {
 			                       ? "Water Pipe"
 			                       : (tileSelector.selected.parent ? tileSelector.selected.parent->name : "None");
 		sizei s = tileSelector.selected.size;
-		char toolBuf[120];
-		if (tileSelector.canResize()) {
+		char toolBuf[160];
+		bool isZoneTool = (overlayView != OverlayView::Water &&
+		                   tileSelector.selected.parent != nullptr &&
+		                   tileSelector.selected.parent->getZoneType() != ZoneType::None);
+		if (isZoneTool) {
+			bool autoRoads = (s.width >= 5 || s.height >= 5);
+			snprintf(toolBuf, sizeof(toolBuf),
+			         "Place: %s [%s] (%ix%i%s) [1/2:tool 3:density WASD:resize z:place x:clear]",
+			         toolName, zoneDensityName(selectedZoneDensity), s.width, s.height,
+			         autoRoads ? " +roads" : "");
+		} else if (tileSelector.canResize()) {
 			snprintf(toolBuf, sizeof(toolBuf), "Place: %s (%ix%i) [1/2:tool WASD:resize z:place x:clear]",
 			         toolName, s.width, s.height);
 		} else {

@@ -8,6 +8,7 @@
 
 #include "world/entities.h"
 #include "world/game.h"
+#include "world/zoning.h"
 
 Simulation simulation;
 
@@ -212,6 +213,8 @@ void Simulation::updateRoadConnectivity() {
 		if (connected)
 			stats.buildingsWithRoad++;
 	}
+
+	updateAllZoneFacings();
 }
 
 void Simulation::updatePowerNetworks() {

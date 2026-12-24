@@ -22,6 +22,7 @@ CORE_SRCS := \
 	src/sim/simulation.cpp \
 	src/world/entities.cpp \
 	src/world/game.cpp \
+	src/world/zoning.cpp \
 	src/ui/display.cpp
 
 APP_SRCS := $(CORE_SRCS) src/main.cpp

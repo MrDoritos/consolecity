@@ -15,6 +15,7 @@
 #include "ui/display.h"
 #include "world/entities.h"
 #include "world/game.h"
+#include "world/zoning.h"
 
 static int testsPassed = 0;
 
@@ -289,6 +290,142 @@ static void test_bulk_resize_policy() {
 	assert(tileSelector.selected.size.width == 2 && tileSelector.selected.size.height == 2);
 
 	game.shutdown();
+}
+
+static void test_zoning_placement_facing_and_auto_roads() {
+	logFile = nullptr;
+	mainAtlas.blank({256, 256});
+	initPlaceholderSprites();
+
+	// Verify distinct R/C/I zone sprite palettes initialized cleanly
+	pixel resFill = zoneSprites[0][0].bg.sampleImage(0.5f, 0.5f);
+	pixel comFill = zoneSprites[1][0].bg.sampleImage(0.5f, 0.5f);
+	pixel indFill = zoneSprites[2][0].bg.sampleImage(0.5f, 0.5f);
+	assert(resFill.g > resFill.b && resFill.g > resFill.r);
+	assert(comFill.b > comFill.r);
+	assert(indFill.r > indFill.b && indFill.g > indFill.b);
+
+	// Verify tilePartial zone bits do not collide with plopId
+	tilePartial ztp;
+	ztp.setZoneType(ZoneType::Commercial);
+	ztp.setZoneDensity(ZoneDensity::High);
+	ztp.setZoneFacing(true);
+	ztp.setFacing(2);
+	ztp.setPlopId(42);
+	assert(ztp.getZoneType() == ZoneType::Commercial);
+	assert(ztp.getZoneDensity() == ZoneDensity::High);
+	assert(ztp.hasZoneFacing());
+	assert(ztp.getFacing() == 2);
+	assert(ztp.isPlop() && ztp.getPlopId() == 42);
+	ztp.clearZone();
+	assert(!ztp.hasZone() && !ztp.hasZoneFacing());
+	assert(ztp.isPlop() && ztp.getPlopId() == 42);
+
+	game.init({0, 0, 24, 24});
+	game.destroy({0, 0, 24, 24});
+
+	// Density cycling: Low -> Medium -> High -> Low
+	selectedZoneDensity = ZoneDensity::Low;
+	cycleZoneDensity();
+	assert(selectedZoneDensity == ZoneDensity::Medium);
+	cycleZoneDensity();
+	assert(selectedZoneDensity == ZoneDensity::High);
+	cycleZoneDensity();
+	assert(selectedZoneDensity == ZoneDensity::Low);
+
+	// Small 3x3 Commercial zone without nearby road: no auto-streets, no facing yet
+	assert(com_zone_tile.isResizable());
+	game.place({4, 4, 3, 3}, &com_zone_tile);
+	assert(getPartial(5, 5)->getZoneType() == ZoneType::Commercial);
+	assert(getPartial(5, 5)->getZoneDensity() == ZoneDensity::Low);
+	assert(!getPartial(5, 5)->hasZoneFacing());
+
+	// Place a road directly north (y=3) -> row y=4 (dist 1) & row y=5 (dist 2) face NORTH (0)
+	for (int x = 4; x < 7; x++) {
+		game.place({x, 3, 1, 1}, &road_plop);
+	}
+	assert(getPartial(5, 4)->hasZoneFacing() && getPartial(5, 4)->getFacing() == 0);
+	assert(getPartial(5, 5)->hasZoneFacing() && getPartial(5, 5)->getFacing() == 0);
+
+	// Expanded 7x6 Residential Medium zone auto-generates streets and faces every zone tile to a street <= 2 away
+	game.destroy({0, 0, 24, 24});
+	selectedZoneDensity = ZoneDensity::Medium;
+	ZonePlacementPlan plan = planZonePlacement({10, 10, 7, 6}, ZoneType::Residential, selectedZoneDensity);
+	assert(plan.hasAutoStreets());
+	assert(!plan.zoneTiles.empty());
+
+	game.place({10, 10, 7, 6}, &res_zone_tile);
+	simulation.runFullUpdate();
+
+	for (const posi &sp : plan.streetTiles) {
+		assert(isMapRoadTile(sp));
+	}
+	for (const posi &zp : plan.zoneTiles) {
+		tilePartial *tp = getPartial(zp);
+		assert(tp->getZoneType() == ZoneType::Residential);
+		assert(tp->getZoneDensity() == ZoneDensity::Medium);
+		assert(tp->hasZoneFacing());
+		assert(tp->hasRoad()); // Guaranteed within road access radius (<= 2)
+	}
+
+	// Verify destroying a zoned tile clears zoning
+	posi sampleZ = plan.zoneTiles.front();
+	game.destroy(sampleZ.with(1, 1));
+	assert(!getPartial(sampleZ)->hasZone());
+
+	// Verify live zone + auto-street selector preview, 4-way WASD expansion, and area preservation across zone types
+	immediateTarget = new adv_target();
+	mainTarget = new buffer_target(immediateTarget->getSize());
+	activeTarget = mainTarget;
+	overlayView = OverlayView::Normal;
+	placementMode = true;
+	int resIdx = -1, comIdx = -1, indIdx = -1, ppIdx = -1;
+	for (int i = 0; i < registry.getPlaceableCount(); i++) {
+		if (registry.getPlaceable(i) == &res_zone_tile) resIdx = i;
+		if (registry.getPlaceable(i) == &com_zone_tile) comIdx = i;
+		if (registry.getPlaceable(i) == &ind_zone_tile) indIdx = i;
+		if (registry.getPlaceable(i) == &power_plant_plop) ppIdx = i;
+	}
+	assert(resIdx >= 0 && comIdx >= 0 && indIdx >= 0 && ppIdx >= 0);
+
+	// Start at (10, 10) with Residential and expand NORTH (W) and WEST (A)
+	tileSelector.set(resIdx);
+	tileSelector.setPos({10, 10});
+	assert(tileSelector.selected.size == sizei(10, 10, 1, 1));
+	assert(tileSelector.resizeBy(0, -1));
+	assert(tileSelector.resizeBy(0, -1));
+	assert(tileSelector.resizeBy(-1, 0));
+	assert(tileSelector.selected.size == sizei(9, 8, 2, 3));
+
+	// Pull back across anchor southward (S) and eastward (D) to expand SE
+	assert(tileSelector.resizeBy(0, 1));
+	assert(tileSelector.resizeBy(0, 1));
+	assert(tileSelector.resizeBy(0, 1)); // crosses anchor to y=11
+	assert(tileSelector.resizeBy(1, 0));
+	assert(tileSelector.resizeBy(1, 0)); // crosses anchor to x=11
+	assert(tileSelector.selected.size == sizei(10, 10, 2, 2));
+
+	// Expand to 6x5 and switch Residential -> Commercial -> Industrial: resized area must be preserved!
+	tileSelector.setArea({2, 2, 6, 5});
+	tileSelector.set(comIdx);
+	assert(tileSelector.selected.size == sizei(2, 2, 6, 5));
+	tileSelector.set(indIdx);
+	assert(tileSelector.selected.size == sizei(2, 2, 6, 5));
+	display();
+
+	// Switching from a zone to a non-zone (Power Plant 2x2) resets cleanly to 2x2
+	tileSelector.set(ppIdx);
+	assert(tileSelector.selected.size == sizei(2, 2, 2, 2));
+	assert(!tileSelector.resizeBy(1, 0));
+
+	selectedZoneDensity = ZoneDensity::Low;
+	game.shutdown();
+	clear_retained_targets();
+	delete mainTarget;
+	delete immediateTarget;
+	mainTarget = nullptr;
+	immediateTarget = nullptr;
+	activeTarget = nullptr;
 }
 
 static void test_sim_clock_and_speeds() {
@@ -581,6 +718,7 @@ int main() {
 	RUN_TEST(test_pixel_image_and_sprites);
 	RUN_TEST(test_place_destroy_and_stale);
 	RUN_TEST(test_bulk_resize_policy);
+	RUN_TEST(test_zoning_placement_facing_and_auto_roads);
 	RUN_TEST(test_sim_clock_and_speeds);
 	RUN_TEST(test_power_water_dependency_and_fcfs);
 	RUN_TEST(test_pylon_radius_transmission);

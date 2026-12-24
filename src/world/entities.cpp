@@ -1,12 +1,21 @@
 #include "world/entities.h"
 
 #include <algorithm>
+#include <unordered_set>
 #include <utility>
 
 #include "render/camera.h"
 #include "world/game.h"
+#include "world/zoning.h"
 
 instance_registry registry;
+ZoneDensity selectedZoneDensity = ZoneDensity::Low;
+
+void cycleZoneDensity() {
+	uint8_t next = (static_cast<uint8_t>(selectedZoneDensity) + 1) % 3;
+	selectedZoneDensity = static_cast<ZoneDensity>(next);
+	graphicsUpdate = true;
+}
 
 namespace {
 
@@ -432,12 +441,14 @@ void selector::reset() {
 	ticks = 0;
 	state = tilePartial();
 	selected.size = sizei(0, 0, 1, 1);
+	anchorPos = {0, 0};
+	dragOffset = {0, 0};
 	if (registry.getPlaceableCount() > 0)
 		set(0);
 }
 
 bool selector::canResize() const {
-	// Underground pipes are placed individually; only terrain, pools, and future zones allow bulk resize
+	// Underground pipes are placed individually; only terrain, pools, and zones allow bulk resize
 	if (overlayView == OverlayView::Water)
 		return false;
 	return selected.parent != nullptr && selected.parent->isResizable();
@@ -461,6 +472,11 @@ void selector::set(int i) {
 	if (count <= 0)
 		return;
 
+	bool prevWasZone = (selected.parent != nullptr && selected.parent->getZoneType() != ZoneType::None);
+	sizei prevArea = selected.size;
+	posi prevAnchor = anchorPos;
+	posi prevDrag = dragOffset;
+
 	selectedId = i;
 	if (selectedId > count - 1)
 		selectedId = 0;
@@ -479,16 +495,24 @@ void selector::set(int i) {
 
 	selected.parent = proto->clone();
 	selected.plop_instance = selected.parent->getPlop();
-	setLength(activeToolDefaultSize());
+
+	bool nextIsZone = (selected.parent->getZoneType() != ZoneType::None);
+	if (prevWasZone && nextIsZone && overlayView != OverlayView::Water) {
+		anchorPos = prevAnchor;
+		dragOffset = prevDrag;
+		applyArea(prevArea, false);
+	} else {
+		setLength(activeToolDefaultSize());
+	}
 }
 
 void selector::setLength(sizei p) {
 	selected.size.width = p.width;
 	selected.size.height = p.height;
-	setArea(selected.size);
+	applyArea(selected.size, true);
 }
 
-void selector::setArea(sizei p) {
+void selector::applyArea(sizei p, bool resetAnchor) {
 	sizei def = activeToolDefaultSize();
 	if (!canResize()) {
 		p.width = def.width;
@@ -509,6 +533,11 @@ void selector::setArea(sizei p) {
 	}
 
 	selected.size = p;
+	if (resetAnchor || !canResize()) {
+		anchorPos = selected.size.start();
+		dragOffset = {selected.size.width - 1, selected.size.height - 1};
+	}
+
 	if (selected.parent) {
 		if (selected.plop_instance) {
 			// Keep preview plop anchored to its immutable defaultSize (never stretch a fixed plop!)
@@ -519,8 +548,40 @@ void selector::setArea(sizei p) {
 	graphicsUpdate = true;
 }
 
+void selector::setArea(sizei p) {
+	applyArea(p, true);
+}
+
 void selector::setPos(posi p) {
-	setArea(sizei{p, selected.size.width, selected.size.height});
+	posi oldStart = selected.size.start();
+	applyArea(sizei{p, selected.size.width, selected.size.height}, false);
+	posi delta = selected.size.start().sub(oldStart);
+	anchorPos = anchorPos.add(delta);
+}
+
+bool selector::resizeBy(int dx, int dy) {
+	if (!canResize() || (dx == 0 && dy == 0))
+		return false;
+
+	sizei map = game.getMapSize();
+	posi endPos = anchorPos.add(dragOffset).add(dx, dy);
+	if (map.width > 0 && map.height > 0) {
+		endPos.x = std::clamp(endPos.x, 0, map.width - 1);
+		endPos.y = std::clamp(endPos.y, 0, map.height - 1);
+	}
+
+	posi nextDrag = endPos.sub(anchorPos);
+	if (nextDrag == dragOffset)
+		return false;
+
+	dragOffset = nextDrag;
+	int minX = std::min(anchorPos.x, endPos.x);
+	int maxX = std::max(anchorPos.x, endPos.x);
+	int minY = std::min(anchorPos.y, endPos.y);
+	int maxY = std::max(anchorPos.y, endPos.y);
+
+	applyArea(sizei{minX, minY, maxX - minX + 1, maxY - minY + 1}, false);
+	return true;
 }
 
 void selector::render(draw_target *target) {
@@ -540,6 +601,60 @@ void selector::render(draw_target *target) {
 		posi p = selected.size.start();
 		if (game.isInBounds(p)) {
 			water_pipe_sprite.draw(getRenderArea(getEvent(p.with(1, 1))), target);
+		}
+	} else if (selected.parent->getZoneType() != ZoneType::None) {
+		ZoneType zt = selected.parent->getZoneType();
+		ZoneDensity zd = selectedZoneDensity;
+		ZonePlacementPlan plan = planZonePlacement(selected.size, zt, zd);
+
+		auto keyOf = [](posi p) -> long long {
+			return (static_cast<long long>(p.x) << 32) ^ static_cast<unsigned int>(p.y);
+		};
+		std::unordered_set<long long> plannedStreets;
+		std::unordered_set<long long> plannedZones;
+		for (const posi &sp : plan.streetTiles)
+			plannedStreets.insert(keyOf(sp));
+		for (const posi &zp : plan.zoneTiles)
+			plannedZones.insert(keyOf(zp));
+
+		auto isRoadPreview = [&](posi p) -> bool {
+			return plannedStreets.count(keyOf(p)) > 0 || isMapRoadTile(p);
+		};
+		auto isSameZonePreview = [&](posi p) -> bool {
+			if (plannedZones.count(keyOf(p)) > 0)
+				return true;
+			if (!game.isInBounds(p))
+				return false;
+			tilePartial *tp = getPartial(p);
+			return tp != nullptr && tp->getZoneType() == zt && tp->getZoneDensity() == zd;
+		};
+
+		// Render preview back-to-front (x descending, y ascending)
+		for (int x = selected.size.x + selected.size.width - 1; x >= selected.size.x; x--) {
+			for (int y = selected.size.y; y < selected.size.y + selected.size.height; y++) {
+				posi p{x, y};
+				if (!game.isInBounds(p))
+					continue;
+				sizei area = getRenderArea(getEvent(p.with(1, 1)));
+				if (plannedStreets.count(keyOf(p)) > 0) {
+					bool con[4] = {
+						isRoadPreview(p.north()),
+						isRoadPreview(p.east()),
+						isRoadPreview(p.south()),
+						isRoadPreview(p.west())
+					};
+					street_con_tex_sprite.draw_connections(area, target, con);
+				} else {
+					bool drawEdge[4] = {
+						!isSameZonePreview(p.north()),
+						!isSameZonePreview(p.east()),
+						!isSameZonePreview(p.south()),
+						!isSameZonePreview(p.west())
+					};
+					ZoneFacingResult face = computeZoneFacing(p, isRoadPreview);
+					zone_tile::renderZoneCell(area, target, zt, zd, drawEdge, face.found, face.facing, true);
+				}
+			}
 		}
 	} else {
 		std::set<piece> selection = tileSelection::fitSelection(selected.size, selected.parent);
@@ -584,6 +699,92 @@ void _dirt_tile::render(tileEvent e) {
 			dry_dirt_sprite.draw(area, target);
 	}
 }
+
+zone_tile::zone_tile(ZoneType type, const char *zoneName)
+	: tile(sprite(3, 3, 1, 1), true, zoneName), zoneType(type) {
+	resizable = true;
+}
+
+void zone_tile::copyState(tilePartial *tp) {
+	if (!tp)
+		return;
+	tp->id = static_cast<uint8_t>(id);
+	tp->setZoneType(zoneType);
+	tp->setZoneDensity(selectedZoneDensity);
+}
+
+void zone_tile::renderZoneCell(sizei area, draw_target *target,
+                               ZoneType zt, ZoneDensity zd,
+                               const bool drawEdge[4],
+                               bool hasFacing, int facing,
+                               bool drawLabel) {
+	if (!target || zt == ZoneType::None)
+		return;
+	int zIdx = static_cast<int>(zt) - 1;
+	int dIdx = static_cast<int>(zd);
+	if (zIdx < 0 || zIdx >= 3 || dIdx < 0 || dIdx >= 3)
+		return;
+
+	ZoneSpriteSet &set = zoneSprites[zIdx][dIdx];
+
+	// 1. Masked & patterned zone background diamond
+	set.bg.draw(area, target);
+
+	// 2. Perimeter edges (textures.png (2,2) points bottom-left/WEST by default)
+	// Order: 0=NORTH(top-left), 1=EAST(top-right), 2=SOUTH(bottom-right), 3=WEST(bottom-left)
+	const bool flipArgs[4][2] = {
+		{false, true},  // NORTH
+		{true, true},   // EAST
+		{true, false},  // SOUTH
+		{false, false}, // WEST
+	};
+	for (int d = 0; d < 4; d++) {
+		if (drawEdge[d]) {
+			set.edge.draw(area, target, flipArgs[d][0], flipArgs[d][1]);
+		}
+	}
+
+	// 3. Road-facing chevron arrow (textures.png (3,2) points bottom-left/WEST by default)
+	if (hasFacing && facing >= 0 && facing < 4) {
+		set.arrow.draw(area, target, flipArgs[facing][0], flipArgs[facing][1]);
+	}
+
+	// 4. Centered density character (L / M / H) when tile is large enough to read cleanly
+	if (drawLabel && area.height >= 3 && area.width >= 4) {
+		posi center{area.x + area.width / 2, area.y - area.height / 2};
+		target->draw(center, get_cpix(zoneDensityChar(zd), set.labelColor));
+	}
+}
+
+void zone_tile::render(tileEvent e) {
+	draw_target *target = activeTarget ? activeTarget : mainTarget;
+	if (!target)
+		return;
+
+	ZoneType zt = (e.partial && e.partial->hasZone()) ? e.partial->getZoneType() : zoneType;
+	ZoneDensity zd = (e.partial && e.partial->hasZone()) ? e.partial->getZoneDensity() : selectedZoneDensity;
+	bool hasFacing = e.partial ? e.partial->hasZoneFacing() : false;
+	int facing = e.partial ? e.partial->getFacing() : 0;
+
+	posi p = e.size.start();
+	posi nbs[4] = {p.north(), p.east(), p.south(), p.west()};
+	bool drawEdge[4] = {true, true, true, true};
+	for (int d = 0; d < 4; d++) {
+		if (!game.isInBounds(nbs[d]))
+			continue;
+		tilePartial *ntp = getPartial(nbs[d]);
+		if (ntp && ntp->getZoneType() == zt && ntp->getZoneDensity() == zd) {
+			drawEdge[d] = false;
+		}
+	}
+
+	bool showLabel = (e.plop_instance == nullptr);
+	renderZoneCell(getRenderArea(e), target, zt, zd, drawEdge, hasFacing, facing, showLabel);
+}
+
+zone_tile res_zone_tile(ZoneType::Residential, "Residential Zone");
+zone_tile com_zone_tile(ZoneType::Commercial, "Commercial Zone");
+zone_tile ind_zone_tile(ZoneType::Industrial, "Industrial Zone");
 
 plop power_plant_plop(&power_plant_sprite, 2, 2, true, "Power Plant", makePowerPlantNode());
 plop power_line_plop(&power_line_sprite, 1, 1, true, "Power Line", makePowerLineNode());
