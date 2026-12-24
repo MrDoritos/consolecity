@@ -24,11 +24,14 @@ Guidance for AI coding agents working on this repository.
 | `src/math/geometry.h/.cpp` | 2D geometry templates (`_pos<T>`, `_size<T>`), `pixel`/`cpix`, and screen-offset helpers. |
 | `src/render/camera.h/.cpp` | Backend-agnostic isometric `Camera` (`mainCamera`): `worldToScreen`/`screenToWorld`, zoom-to-center, scale-aware panning, map clamping, and frustum culling. |
 | `src/render/target.h/.cpp` | Draw targets (`draw_target`, `adv_target`, `buffer_target`, `retained_target`) and retained target cache/pruning. |
-| `src/render/sprite.h/.cpp` | `pixel_image`, `atlas` (`getMainAtlas()`), `atlas_fragment`, `sprite`, `sprite_overlay`, `simple_connecting_sprite`, and global sprite instances. |
-| `src/world/tile_data.h` | `EVENT`/`FLAG` enums, `tilePartial` cell state (with separate `plopId`), and `network_summary`. |
-| `src/world/entities.h/.cpp` | `piece`, `tileComplete`, `tileEvent`, `instance_registry` ($O(1)$ ID map), `network_value`/`network_provider`, `tileBase`/`tile`/`plop` hierarchy, `selector`, and prototypes. |
-| `src/world/game.h/.cpp` | `util` loops, `_game` (`init`, `place`, `destroy`, `fireEvent`, `shutdown`), tile accessors, iterative BFS `walk_network()`, and `balanceNetworks()`. |
-| `src/ui/display.h/.cpp` | `displayTileMap()`, `displayStats()`, `displayInfo()`, `displayDate()`, `displayEdges()`, `centerDisplay()`, and `display()`. |
+| `src/render/sprite.h/.cpp` | `pixel_image`, `atlas` (`getMainAtlas()`), `sprite`, `procedural_sprite` placeholders (`initPlaceholderSprites()`), `simple_connecting_sprite`, and sprite instances. |
+| `src/sim/sim_clock.h/.cpp` | Real-time delta-time `SimClock` (`1x`/`2x`/`4x`/paused, `year`/`month`/`day`, `skipMonth()`). |
+| `src/sim/utility.h` | Value-typed `ResourcePort`, `ServiceEmitter`, and `UtilityNode` (replaces legacy raw-pointer network classes). |
+| `src/sim/simulation.h/.cpp` | `Simulation` (`simulation`), `CityStats`, `ServiceFieldGrid`, and dependency-ordered passes (`Road` → `Power` → `Water` → `Services`). |
+| `src/world/tile_data.h` | `EVENT`/`FLAG` enums, `OverlayView` (`Normal`/`Water`/`Power`/`Services`), and `tilePartial` cell state. |
+| `src/world/entities.h/.cpp` | `piece`, `tileComplete`, `tileEvent`, `instance_registry` ($O(1)$ ID map), `tileBase`/`tile`/`plop` hierarchy (with embedded `UtilityNode`), `selector`, and prototypes. |
+| `src/world/game.h/.cpp` | `util` loops, `_game` (`init`, `place`, `destroy`, `fireEvent`, `shutdown`), and tile accessors. |
+| `src/ui/display.h/.cpp` | `displayTileMap()`, `displayWarnings()`, `displayStats()`, `displayInfo()`, `displayDate()`, `displayEdges()`, and `display()`. |
 | `src/main.cpp` | `cleanupexit()` and `wmain()` entry point, input handling, and simulation loop. |
 | `tests/unit_tests.cpp` | Headless unit test suite (runs under ASan/UBSan with no TTY or external deps). |
 | `tests/mocks/` | Minimal mock headers (`advancedConsole.h`, `colorMapping*.h`, `stb_image.h`) used exclusively by headless tests. |
@@ -92,7 +95,7 @@ ctest --test-dir build/cmake --output-on-failure
 
 ## Architecture Quick Reference
 
-1. **Entry Point & Loop (`src/main.cpp`)**: `wmain()` initializes `gfx::initColorMapper()`, loads `textures.png` into `mainAtlas`, allocates `immediateTarget` (`adv_target`) and `mainTarget` (`buffer_target`), calls `game.init({0,0,100,100})`, and runs the input → `display()` → `adv::draw()` → random ticks → `microday`/`day`/`month` simulation loop.
+1. **Entry Point & Loop (`src/main.cpp`)**: `wmain()` initializes `gfx::initColorMapper()`, loads `textures.png` into `mainAtlas`, generates procedural placeholder sprites (`initPlaceholderSprites()`), allocates `immediateTarget` (`adv_target`) and `mainTarget` (`buffer_target`), calls `game.init({0,0,100,100})`, and runs the input → `display()` → `adv::draw()` → random ticks → delta-time `simulation.update(dtSeconds)` loop.
 2. **Coordinate System & Camera (`src/render/camera.h`)**:
    - World space is a 100×100 tile grid (`tileMap[y * tileMapWidth + x]`).
    - `mainCamera` stores a world-space focal `target`, clamped `zoom` (`[1, 24]`), `cellAspect` (`2.0f` for terminal cells; `1.0f` for future pixel/OpenGL targets), and `viewport`.
@@ -104,11 +107,15 @@ ctest --test-dir build/cmake --output-on-failure
      - Singleton tiles (`tile`, `tileable`, `_dirt_tile`, `_water_pipe_tile`, `selector`): `isSingleton() == true`, `clone()` returns `this`.
      - Instanced buildings (`plop`, `plop_connecting`, `traffic_plop`, `network_provider_plop`): `isSingleton() == false`, `clone()` heap-allocates and registers a new instance in `registry`.
    - **`instance_registry registry`**: Tracks instances with an $O(1)$ `instanceById` lookup map and a `placeable` prototype list.
-4. **Controls**:
+4. **Simulation (`src/sim/`)**:
+   - `SimClock` advances `year`/`month`/`day` from real frame `dtSeconds` (`Space` pause, `-`/`=` speed `1x`/`2x`/`4x`, `k` skip month).
+   - `Simulation::runFullUpdate()` runs dependency-ordered passes: **Road connectivity** (within 2 tiles) → **Power** (SimCity-style hybrid grid over adjacent plops & power lines, even distribution) → **Water** (underground pipe BFS, power-dependent pumps, FCFS by distance, service radius) → **Service fields** (radial pollution/crime/health/education/land value aggregated into `CityStats`).
+5. **Controls**:
    - Panning: Arrow keys or `w`/`a`/`s`/`d` (scale-aware, clamped to map bounds when not in placement mode).
    - Camera: `,` (zoom in), `.` (zoom out), `/` (reset zoom to 4), `c` (recenter on selector).
-   - Modes: `i` (placement mode), `u` (water pipe view), `o` (debug info overlay), `j` (stats/RCI bars), `l` (plops only), `k` (advance month), `0` (re-init map), `q`/`ESC` (quit).
-   - Placement mode (`i`): `w`/`a`/`s`/`d` move selector (clamped to map), `W`/`A`/`S`/`D` resize selection, `1`/`2` cycle placeables, `z` place, `x` destroy.
+   - Simulation: `Space` (pause/resume), `-` (slower / pause), `=` or `+` (faster up to `4x`), `k` (skip month).
+   - Modes: `i` (placement mode), `u` (cycle overlays: Normal → Water → Power → Services), `o` (debug info overlay), `j` (stats/RCI bars), `l` (plops only), `0` (re-init map), `q`/`ESC` (quit).
+   - Placement mode (`i`): `w`/`a`/`s`/`d` move selector (clamped to map), `W`/`A`/`S`/`D` resize selection, `1`/`2` cycle placeables, `z` place (pipes in Water overlay), `x` destroy.
 
 ---
 

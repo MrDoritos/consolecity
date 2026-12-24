@@ -1,6 +1,7 @@
 #pragma once
 
 void displayTileMap();
+void displayWarnings();
 void displayXY();
 void centerDisplay();
 void displayEdges();

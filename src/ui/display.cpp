@@ -3,12 +3,17 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <unordered_set>
+#include <vector>
 
 #include "math/geometry.h"
 #include "render/camera.h"
 #include "render/sprite.h"
+#include "sim/simulation.h"
 #include "world/entities.h"
 #include "world/game.h"
+
+static unsigned int warningAnimTicks = 0;
 
 void displayTileMap() {
 	if (!mainTarget)
@@ -46,7 +51,6 @@ void displayTileMap() {
 		for (int x = visible.x + visible.width - 1; x >= visible.x; x--) {
 			for (int y = visible.y; y < visible.y + visible.height; y++) {
 				sizei renderArea = tileBase::getRenderArea({x, y, 1, 1});
-				// Account for tall buildings (up to 3 units tall, 2 units wide) extending upward from anchor
 				sizei cullBox = {
 					renderArea.x,
 					renderArea.y - kMaxSpriteHeightUnits * tileH,
@@ -61,15 +65,47 @@ void displayTileMap() {
 				tileEvent e(tc);
 				tilePartial *partial = tc.partial;
 
-				if (waterView) {
-					dirt_tile.render(e);
-					if (partial && partial->hasUnderground(UNDERGROUND_WATER_PIPE))
-						water_pipe_tile.render(e);
-				} else {
-					if (tc.parent && !plopsOnly)
-						tc.parent->render(e);
-					if (tc.plop_instance)
-						tc.plop_instance->render(e);
+				switch (overlayView) {
+					case OverlayView::Water:
+						dirt_tile.render(e);
+						if (partial && partial->hasUnderground(UNDERGROUND_WATER_PIPE))
+							water_pipe_tile.render(e);
+						break;
+
+					case OverlayView::Power:
+						if (partial && partial->hasPower())
+							powered_tile_sprite.draw(renderArea, mainTarget);
+						else
+							unpowered_tile_sprite.draw(renderArea, mainTarget);
+						if (tc.plop_instance && tc.plop_instance->utility.conductsPower)
+							tc.plop_instance->render(e);
+						break;
+
+					case OverlayView::Services: {
+						float lv = simulation.services.get(ServiceType::LandValue, x, y);
+						float pol = simulation.services.get(ServiceType::Pollution, x, y);
+						float h = simulation.services.get(ServiceType::Health, x, y);
+						float score = 0.5f * lv + 0.3f * (1.0f - pol) + 0.2f * h;
+						if (score >= 0.58f)
+							service_good_sprite.draw(renderArea, mainTarget);
+						else if (score >= 0.42f)
+							service_mid_sprite.draw(renderArea, mainTarget);
+						else
+							service_bad_sprite.draw(renderArea, mainTarget);
+
+						if (tc.plop_instance && tc.plop_instance->typeId == 1)
+							tc.plop_instance->render(e);
+						break;
+					}
+
+					case OverlayView::Normal:
+					case OverlayView::Count:
+					default:
+						if (tc.parent && !plopsOnly)
+							tc.parent->render(e);
+						if (tc.plop_instance)
+							tc.plop_instance->render(e);
+						break;
 				}
 			}
 		}
@@ -86,13 +122,59 @@ void displayTileMap() {
 	}
 }
 
+void displayWarnings() {
+	if (overlayView != OverlayView::Normal)
+		return;
+	draw_target *target = immediateTarget ? immediateTarget : mainTarget;
+	if (!target)
+		return;
+
+	warningAnimTicks++;
+	// Gentle pulse: visible 70% of the cycle
+	if ((warningAnimTicks % 40) >= 28)
+		return;
+
+	sizei map = game.getMapSize();
+	sizei visible = mainCamera.visibleTileBounds(map, 3);
+	std::unordered_set<int> drawnPlops;
+
+	for (int x = visible.x + visible.width - 1; x >= visible.x; x--) {
+		for (int y = visible.y; y < visible.y + visible.height; y++) {
+			tileComplete tc = getComplete(x, y);
+			plop *pl = tc.plop_instance;
+			if (!pl || !pl->utility.hasWarning())
+				continue;
+			if (!drawnPlops.insert(pl->id).second)
+				continue;
+
+			std::vector<sprite *> icons;
+			if (pl->utility.needsPower() && !pl->utility.powered)
+				icons.push_back(&no_power_sprite);
+			if (pl->utility.needsWater() && !pl->utility.watered)
+				icons.push_back(&no_water_sprite);
+			if (pl->utility.requiresRoad && !pl->utility.roadConnected)
+				icons.push_back(&no_road_sprite);
+			if (icons.empty())
+				continue;
+
+			size_t idx = (warningAnimTicks / 40) % icons.size();
+			posi centerTile = pl->size.center();
+			sizei iconArea = mainCamera.getTileRenderArea(centerTile.with(1, 1));
+			int spriteHUnits = (pl->tex && pl->tex->atlasSpriteArea.height > 1)
+				                   ? pl->tex->atlasSpriteArea.height
+				                   : 1;
+			iconArea.y -= (spriteHUnits - 1) * iconArea.height;
+			icons[idx]->draw(iconArea, target);
+		}
+	}
+}
+
 void displayXY() {
 	posf p = {getScreenOffsetX(0.2f, 0), getScreenOffsetY(0.5f, 0)};
 	posf origin = mainCamera.worldToScreen(mainCamera.target);
 	posf xAxis = mainCamera.worldToScreen(mainCamera.target.add(2.0f, 0.0f)).sub(origin);
 	posf yAxis = mainCamera.worldToScreen(mainCamera.target.add(0.0f, 2.0f)).sub(origin);
 
-	// Normalize axis length for HUD display regardless of zoom
 	float xLen = std::sqrt(xAxis.x * xAxis.x + xAxis.y * xAxis.y);
 	float yLen = std::sqrt(yAxis.x * yAxis.x + yAxis.y * yAxis.y);
 	if (xLen > 0.001f) {
@@ -136,6 +218,7 @@ void displayEdges() {
 }
 
 void displayStats() {
+	const CityStats &st = simulation.stats;
 	const char *text[6] = {
 		"Environment",
 		"Health",
@@ -145,12 +228,12 @@ void displayStats() {
 		"Land Value"
 	};
 	float values[6] = {
-		environment,
-		health,
-		safety,
-		traffic,
-		education,
-		landvalue
+		st.environment,
+		st.health,
+		st.safety,
+		st.traffic,
+		st.education,
+		st.landValue
 	};
 	int width = adv::width / 3 - 5;
 	int height = 3;
@@ -182,7 +265,6 @@ void displayStats() {
 		}
 	}
 
-	// RCI bars
 	auto showBarChart = [&](int x, int y, int barHeight, float norm, cpix fillChar) {
 		if (norm < 0.0f) norm = 0.0f;
 		if (norm > 1.0f) norm = 1.0f;
@@ -195,23 +277,49 @@ void displayStats() {
 		}
 	};
 
-	showBarChart(adv::width - 3, 0, 8, residentialDemand, get_cpix(L'|', BGREEN | FBLACK));
-	showBarChart(adv::width - 2, 0, 8, commercialDemand, get_cpix(L'|', BBLUE | FBLACK));
-	showBarChart(adv::width - 1, 0, 8, industrialDemand, get_cpix(L'|', BYELLOW | FBLACK));
+	showBarChart(adv::width - 3, 0, 8, st.residentialDemand, get_cpix(L'|', BGREEN | FBLACK));
+	showBarChart(adv::width - 2, 0, 8, st.commercialDemand, get_cpix(L'|', BBLUE | FBLACK));
+	showBarChart(adv::width - 1, 0, 8, st.industrialDemand, get_cpix(L'|', BYELLOW | FBLACK));
 }
 
 void displayDate() {
-	char buf[30];
-	snprintf(buf, sizeof(buf), "%i/%i", month, day);
-	adv::write(adv::width - 4 - static_cast<int>(strlen(buf)), 0, buf);
+	const SimClock &clk = simulation.clock;
+	char buf[80];
+	if (overlayView != OverlayView::Normal) {
+		snprintf(buf, sizeof(buf), "[%s] Y%i M%i/D%i [%s]",
+		         overlayViewName(overlayView), clk.year, clk.month, clk.day, clk.speedLabel());
+	} else {
+		snprintf(buf, sizeof(buf), "Y%i M%i/D%i [%s]",
+		         clk.year, clk.month, clk.day, clk.speedLabel());
+	}
+	int x = std::max(0, adv::width - 4 - static_cast<int>(strlen(buf)));
+	adv::write(x, 0, buf);
+
+	if (placementMode && adv::height > 1) {
+		const char *toolName = (overlayView == OverlayView::Water)
+			                       ? "Water Pipe"
+			                       : (tileSelector.selected.parent ? tileSelector.selected.parent->name : "None");
+		sizei s = tileSelector.selected.size;
+		char toolBuf[100];
+		snprintf(toolBuf, sizeof(toolBuf), "Place: %s (%ix%i) [1/2:tool z:place x:clear]",
+		         toolName, s.width, s.height);
+		adv::write(0, adv::height - 1, toolBuf);
+	}
 }
 
 void displayInfo() {
 	displayXY();
+	const CityStats &st = simulation.stats;
+	const SimClock &clk = simulation.clock;
 	int y = 0;
 	auto printVar = [&](const char *varname, float value) {
 		char buf[100];
 		snprintf(buf, sizeof(buf), "%s: %.2f", varname, value);
+		adv::write(0, y++, buf);
+	};
+	auto printStr = [&](const char *varname, const char *value) {
+		char buf[100];
+		snprintf(buf, sizeof(buf), "%s: %s", varname, value);
 		adv::write(0, y++, buf);
 	};
 	auto printSize = [&](const char *varname, sizei value) {
@@ -224,34 +332,30 @@ void displayInfo() {
 	printVar("camZoom", mainCamera.zoom);
 	printSize("camViewport", mainCamera.viewport);
 	printSize("visibleTiles", mainCamera.visibleTileBounds(game.getMapSize(), 3));
-	printVar("selectorTileId", static_cast<float>(tileSelector.selectedId));
+	printStr("overlayView", overlayViewName(overlayView));
+	printStr("simSpeed", clk.speedLabel());
+	printStr("selectedTool", tileSelector.selected.parent ? tileSelector.selected.parent->name : "None");
 	printSize("selectorXYWH", tileSelector.selected.size);
-	printVar("waterSupply", waterSupply);
-	printVar("waterDemand", waterDemand);
-	printVar("waterNetworks", static_cast<float>(waterNetworks));
+	printVar("powerSupply", st.power.supply);
+	printVar("powerDemand", st.power.demand);
+	printVar("powerUsed", st.power.used);
+	printVar("powerNetworks", static_cast<float>(st.power.networks));
+	printVar("waterSupply", st.water.supply);
+	printVar("waterDemand", st.water.demand);
+	printVar("waterUsed", st.water.used);
+	printVar("waterNetworks", static_cast<float>(st.water.networks));
+	printVar("buildingsTotal", static_cast<float>(st.buildingsTotal));
+	printVar("buildingsPower", static_cast<float>(st.buildingsWithPower));
+	printVar("buildingsWater", static_cast<float>(st.buildingsWithWater));
+	printVar("buildingsRoad", static_cast<float>(st.buildingsWithRoad));
 	printVar("retained_objects", static_cast<float>(retained_targets.size()));
-	if (mainTarget) printSize("mainTarget", mainTarget->getSize());
-	if (immediateTarget) printSize("immediateTarget", immediateTarget->getSize());
 	printVar("instanceCount", static_cast<float>(registry.instances.size()));
-	printVar("placeableCount", static_cast<float>(registry.placeable.size()));
-	printVar("placementMode", placementMode ? 1.0f : 0.0f);
-	printVar("waterView", waterView ? 1.0f : 0.0f);
-	printVar("infoMode", infoMode ? 1.0f : 0.0f);
-	printVar("environment", environment);
-	printVar("health", health);
-	printVar("safety", safety);
-	printVar("traffic", traffic);
-	printVar("education", education);
-	printVar("landvalue", landvalue);
-	printVar("comPop", static_cast<float>(commercialPopulation));
-	printVar("comJob", static_cast<float>(commercialJobs));
-	printVar("comDem", commercialDemand);
-	printVar("indPop", static_cast<float>(industrialPopulation));
-	printVar("indJob", static_cast<float>(industrialJobs));
-	printVar("indDem", industrialDemand);
-	printVar("resCap", static_cast<float>(residentialCapacity));
-	printVar("resDem", residentialDemand);
-	printVar("pop", static_cast<float>(population));
+	printVar("environment", st.environment);
+	printVar("health", st.health);
+	printVar("safety", st.safety);
+	printVar("traffic", st.traffic);
+	printVar("education", st.education);
+	printVar("landValue", st.landValue);
 }
 
 void display() {
@@ -270,6 +374,23 @@ void display() {
 	displayEdges();
 
 	displayTileMap();
+
+	displayWarnings();
+
+	if (overlayView == OverlayView::Power) {
+		// Draw overhead transmission lines between linked pylons
+		for (const PowerLink &link : simulation.powerLinks) {
+			sizei areaA = mainCamera.getTileRenderArea(link.a.with(1, 1));
+			sizei areaB = mainCamera.getTileRenderArea(link.b.with(1, 1));
+			int ax = areaA.x + areaA.width / 2;
+			int ay = areaA.y - areaA.height * 3 / 2;
+			int bx = areaB.x + areaB.width / 2;
+			int by = areaB.y - areaB.height * 3 / 2;
+			color_t col = link.powered ? (FYELLOW | BBLACK) : (FWHITE | BBLACK);
+			wchar_t ch = link.powered ? L'*' : L'.';
+			adv::line(ax, ay, bx, by, ch, col);
+		}
+	}
 
 	if (placementMode)
 		tileSelector.render(immediateTarget ? immediateTarget : mainTarget);

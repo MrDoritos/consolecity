@@ -1,12 +1,88 @@
 #include "world/entities.h"
 
 #include <algorithm>
+#include <utility>
 
 #include "render/camera.h"
 #include "world/game.h"
 
 instance_registry registry;
-network_provider no_provider;
+
+namespace {
+
+UtilityNode makePowerPlantNode() {
+	UtilityNode node;
+	node.port(UtilityType::Power) = ResourcePort::Producer(3000.0f, 500.0f);
+	node.conductsPower = true;
+	node.monthlyCost = 150.0f;
+	node.emitters.push_back({ServiceType::Pollution, 0.45f, 7.0f});
+	node.emitters.push_back({ServiceType::LandValue, -0.25f, 6.0f});
+	return node;
+}
+
+UtilityNode makePowerLineNode() {
+	UtilityNode node;
+	node.conductsPower = true;
+	node.powerTransmitRadius = 5;
+	node.monthlyCost = 1.0f;
+	return node;
+}
+
+UtilityNode makeWaterTowerNode() {
+	UtilityNode node;
+	node.port(UtilityType::Water) = ResourcePort::Producer(1200.0f, 1200.0f);
+	node.port(UtilityType::Power) = ResourcePort::Consumer(100.0f, 50.0f, 20.0f);
+	node.conductsPower = true;
+	node.requiresPowerForWater = true;
+	node.monthlyCost = 20.0f;
+	return node;
+}
+
+UtilityNode makeWaterWellNode() {
+	UtilityNode node;
+	node.port(UtilityType::Water) = ResourcePort::Producer(500.0f, 250.0f);
+	node.conductsPower = true;
+	node.requiresPowerForWater = false; // Rural off-grid fallback
+	node.monthlyCost = 5.0f;
+	node.emitters.push_back({ServiceType::LandValue, 0.08f, 3.0f});
+	return node;
+}
+
+UtilityNode makeLargeWaterPumpNode() {
+	UtilityNode node;
+	node.port(UtilityType::Water) = ResourcePort::Producer(24000.0f, 4000.0f);
+	node.port(UtilityType::Power) = ResourcePort::Consumer(400.0f, 200.0f, 50.0f);
+	node.conductsPower = true;
+	node.requiresPowerForWater = true;
+	node.monthlyCost = 90.0f;
+	node.emitters.push_back({ServiceType::Pollution, 0.10f, 3.0f});
+	return node;
+}
+
+UtilityNode makeRoadNode() {
+	UtilityNode node;
+	node.emitters.push_back({ServiceType::Pollution, 0.03f, 2.0f});
+	return node;
+}
+
+UtilityNode makePoolNode() {
+	UtilityNode node;
+	node.emitters.push_back({ServiceType::LandValue, 0.20f, 4.0f});
+	node.emitters.push_back({ServiceType::Health, 0.10f, 4.0f});
+	return node;
+}
+
+UtilityNode makeBuildingNode(float waterDemand, float powerDemand, float landValBoost = 0.05f) {
+	UtilityNode node;
+	node.port(UtilityType::Water) = ResourcePort::Consumer(waterDemand, waterDemand * 0.5f, waterDemand * 0.1f);
+	node.port(UtilityType::Power) = ResourcePort::Consumer(powerDemand, powerDemand * 0.5f, powerDemand * 0.1f);
+	node.conductsPower = true;
+	node.requiresRoad = true;
+	node.emitters.push_back({ServiceType::LandValue, landValBoost, 3.0f});
+	return node;
+}
+
+} // namespace
 
 tileComplete piece::with(tilePartial *partial, plop *pi) const {
 	tileComplete tc(parent, partial, size);
@@ -108,68 +184,7 @@ void tileEventHandler::handle(tileEvent e, bool silent) {
 		onUpdateEvent(e);
 	if (e.events & RANDOM)
 		onRandomEvent(e);
-	if (e.events & NETWORK)
-		onNetworkEvent(e);
 	onEvent(e);
-}
-
-void network_value::onNetworkEvent(tileEvent e) {
-	if ((~e.flags & SILENT) && logFile) {
-		fprintf(logFile, "onNetworkEvent: %i %p %f %f %f %s\n",
-		        e.flags, static_cast<void *>(this), supply, demand, stored,
-		        consumer ? "consumer" : "producer");
-	}
-	if (e.flags & TICK) {
-		if (consumer)
-			stored = (stored - demand < 0) ? 0 : (stored - demand);
-		else
-			stored = supply;
-	}
-}
-
-std::vector<network_value *> network_provider::getList() {
-	std::vector<network_value *> values;
-	network_value *array[8] = {
-		water, power, pollution, crime, health, education, traffic, wealth
-	};
-	for (int i = 0; i < 8; i++) {
-		if (array[i] != nullptr)
-			values.push_back(array[i]);
-	}
-	return values;
-}
-
-void network_provider::free() {
-	for (auto *value : getList()) {
-		delete value;
-	}
-	delete this;
-}
-
-network_value *network_provider::getNetwork(tileEvent e) {
-	if (e.flags & WATER)
-		return water;
-	if (e.flags & POWER)
-		return power;
-	if (e.flags & POLLUTION)
-		return pollution;
-	if (e.flags & CRIME)
-		return crime;
-	if (e.flags & HEALTH)
-		return health;
-	if (e.flags & EDUCATION)
-		return education;
-	if (e.flags & TRAFFIC)
-		return traffic;
-	if (e.flags & WEALTH)
-		return wealth;
-	return nullptr;
-}
-
-void network_provider::onNetworkEvent(tileEvent e) {
-	for (network_value *value : getList()) {
-		value->onNetworkEvent(e);
-	}
 }
 
 sizei tileBase::getRenderArea(sizei size) {
@@ -205,7 +220,6 @@ bool tileBase::stale(tileEvent e) {
 	if (e.partial == nullptr)
 		return true;
 
-	// If this instance is a plop, validate against the plop ID on the tile
 	plop *selfPlop = getPlop();
 	if (selfPlop != nullptr) {
 		if (!e.partial->isPlop())
@@ -215,7 +229,6 @@ bool tileBase::stale(tileEvent e) {
 		return e.plop_instance != selfPlop;
 	}
 
-	// Base tile validation
 	if (e.parent != this)
 		return true;
 	if (e.partial->id != id)
@@ -224,7 +237,8 @@ bool tileBase::stale(tileEvent e) {
 	return false;
 }
 
-tile::tile(sprite tex, bool add) : tex(tex) {
+tile::tile(sprite tex, bool add, const char *tileName) : tex(tex) {
+	name = tileName;
 	registry.addInstance(this);
 	if (add)
 		registry.addPlaceable(this);
@@ -299,8 +313,10 @@ void tileable::render(tileEvent e) {
 	tex_connecting.draw_connections(getRenderArea(e), target, &con[0]);
 }
 
-plop::plop(sprite *tex, int plop_width, int plop_height, bool placeable)
-	: size(0, 0, plop_width, plop_height), tex(tex), net(nullptr) {
+plop::plop(sprite *tex, int plop_width, int plop_height, bool placeable,
+           const char *plopName, UtilityNode node)
+	: size(0, 0, plop_width, plop_height), tex(tex), utility(std::move(node)) {
+	name = plopName;
 	registry.addInstance(this);
 	if (placeable)
 		registry.addPlaceable(this);
@@ -308,7 +324,7 @@ plop::plop(sprite *tex, int plop_width, int plop_height, bool placeable)
 }
 
 plop::plop()
-	: initial_id(0), size(0, 0, 1, 1), tex(nullptr), net(nullptr) {}
+	: initial_id(0), size(0, 0, 1, 1), tex(nullptr), utility() {}
 
 plop::~plop() {
 	registry.removeInstance(this);
@@ -356,8 +372,15 @@ bool plop::isPlaceable(tileEvent e) {
 
 void plop::onPlaceEvent(tileEvent e) {
 	if ((~e.flags & SILENT) && logFile)
-		fprintf(logFile, "plop::onPlaceEvent %p %p %i %i %i\n",
-		        static_cast<void *>(this), static_cast<void *>(net), size.x, size.y, id);
+		fprintf(logFile, "plop::onPlaceEvent %s %p %i %i %i\n",
+		        name, static_cast<void *>(this), size.x, size.y, id);
+
+	if (utility.producesWater()) {
+		for (tilePartial *tp : game.getPartials(size)) {
+			if (tp != nullptr)
+				tp->setUnderground(UNDERGROUND_WATER_PIPE);
+		}
+	}
 }
 
 void plop_connecting::render(tileEvent e) {
@@ -382,43 +405,8 @@ void traffic_plop::render(tileEvent e) {
 	static_cast<simple_connecting_sprite *>(tex)->draw_connections(getRenderArea(e), target, &con[0]);
 }
 
-network_provider_plop::network_provider_plop(sprite *tex, net_t water, net_t power, int plop_width, int plop_height, bool placeable)
-	: plop(tex, plop_width, plop_height, placeable), _water(water), _power(power) {
-	this->net = new network_provider();
-	this->net->water = new network_value(_water);
-	this->net->power = new network_value(_power);
-}
-
-network_provider_plop::~network_provider_plop() {
-	if (net != nullptr) {
-		net->free();
-		net = nullptr;
-	}
-}
-
-void network_provider_plop::free() {
-	delete this;
-}
-
-void network_provider_plop::onPlaceEvent(tileEvent e) {
-	if ((~e.flags & SILENT) && logFile)
-		fprintf(logFile, "network_provider_plop::onPlaceEvent %p %p %p %i %i %i\n",
-		        static_cast<void *>(this), static_cast<void *>(net),
-		        static_cast<void *>(net ? net->water : nullptr), size.x, size.y, id);
-
-	if (e.partial && net && net->water && net->water->isSupply())
-		e.partial->setUnderground(UNDERGROUND_WATER_PIPE);
-}
-
-tileBase *network_provider_plop::clone() {
-	auto *p = static_cast<network_provider_plop *>(plop::clone<network_provider_plop>(this));
-	p->net = new network_provider();
-	p->net->water = new network_value(_water);
-	p->net->power = new network_value(_power);
-	return p;
-}
-
 selector::selector() : selected(nullptr, &state, sizei(0, 0, 1, 1)), selectedId(0) {
+	name = "Selector";
 	if (registry.getPlaceableCount() > 0)
 		set(selectedId);
 }
@@ -502,7 +490,7 @@ void selector::render(draw_target *target) {
 		});
 	}
 
-	if (waterView) {
+	if (overlayView == OverlayView::Water) {
 		game.tileAreaLoop(selected.size, [&](posi p) {
 			water_pipe_sprite.draw(getRenderArea(getEvent(p.with(1, 1))), target);
 		});
@@ -526,43 +514,11 @@ void selector::render(draw_target *target) {
 	activeTarget = prevTarget;
 }
 
-network_value *getNetwork(tileEvent e, int type) {
-	network_provider *a = nullptr;
-	network_value *b = nullptr;
-
-	if (e.parent != nullptr) {
-		a = e.parent->getNetworkProvider(e);
-		if (a != nullptr) {
-			b = a->getNetwork(e.with(0, type));
-			if (b != nullptr)
-				return b;
-		}
-	}
-
-	if (e.plop_instance != nullptr) {
-		a = e.plop_instance->getNetworkProvider(e);
-		if (a != nullptr) {
-			b = a->getNetwork(e.with(0, type));
-			if ((~e.flags & SILENT) && logFile)
-				fprintf(logFile, "getNetwork %i %i %p %p %p\n",
-				        e.size.x, e.size.y,
-				        static_cast<void *>(e.parent),
-				        static_cast<void *>(e.plop_instance),
-				        static_cast<void *>(b));
-			if (b != nullptr)
-				return b;
-		}
-	}
-
-	return nullptr;
-}
-
 void _dirt_tile::render(tileEvent e) {
 	draw_target *target = activeTarget ? activeTarget : mainTarget;
 	sizei area = getRenderArea(e);
 	if (e.plop_instance) {
-		network_value *water = getNetwork(e.with(0, SILENT), WATER);
-		if (water && water->isSupply())
+		if (e.plop_instance->utility.producesWater())
 			wet_plop_sprite.draw(area, target);
 		else
 			dry_plop_sprite.draw(area, target);
@@ -574,26 +530,28 @@ void _dirt_tile::render(tileEvent e) {
 	}
 }
 
-network_provider_plop water_tower_plop(&water_tower_sprite, 1200.0f, -100.0f, 1, 1, true);
-network_provider_plop water_well_plop(&water_well_sprite, 500.0f, -50.0f, 1, 1, true);
-network_provider_plop water_pump_large_plop(&large_water_pump_sprite, 24000.0f, -400.0f, 2, 1, true);
+plop power_plant_plop(&power_plant_sprite, 2, 2, true, "Power Plant", makePowerPlantNode());
+plop power_line_plop(&power_line_sprite, 1, 1, true, "Power Line", makePowerLineNode());
+plop water_tower_plop(&water_tower_sprite, 1, 1, true, "Water Tower", makeWaterTowerNode());
+plop water_well_plop(&water_well_sprite, 1, 1, true, "Water Well", makeWaterWellNode());
+plop water_pump_large_plop(&large_water_pump_sprite, 2, 1, true, "Large Water Pump", makeLargeWaterPumpNode());
 
-traffic_plop road_plop(&road_con_tex_sprite, 1);
-traffic_plop street_plop(&street_con_tex_sprite, 1);
-plop_connecting pool_plop(&pool_con_tex_sprite);
+traffic_plop road_plop(&road_con_tex_sprite, 1, 1, 1, true, "Road", makeRoadNode());
+traffic_plop street_plop(&street_con_tex_sprite, 1, 1, 1, true, "Street", makeRoadNode());
+plop_connecting pool_plop(&pool_con_tex_sprite, true, "Pool", makePoolNode());
 
-network_provider_plop tall_building_plop(&tall_building_sprite, -800.0f, -400.0f, 1, 1, true);
-network_provider_plop building1_plop(&building1_sprite, -400.0f, 200.0f, 1, 1, true);
-plop building2_plop(&building2_sprite, 2, 1);
-plop building3_plop(&building3_sprite, 2, 2);
-plop building4_plop(&building4_sprite, 1, 1);
+plop tall_building_plop(&tall_building_sprite, 1, 1, true, "Tall Building", makeBuildingNode(800.0f, 400.0f, 0.08f));
+plop building1_plop(&building1_sprite, 1, 1, true, "Small Building", makeBuildingNode(400.0f, 200.0f, 0.05f));
+plop building2_plop(&building2_sprite, 2, 1, true, "Wide Building", makeBuildingNode(300.0f, 150.0f, 0.05f));
+plop building3_plop(&building3_sprite, 2, 2, true, "Large Building", makeBuildingNode(600.0f, 350.0f, 0.08f));
+plop building4_plop(&building4_sprite, 1, 1, true, "Mid Building", makeBuildingNode(200.0f, 100.0f, 0.05f));
 
 tilePartial partially_garbage;
 
 _water_pipe_tile water_pipe_tile;
-tile default_tile;
-tile grass_tile(sprite(1, 1, 1, 1), true);
-tile sand_tile(sprite(4, 2, 1, 1), true);
-tile water_tile(sprite(1, 3, 1, 1), true);
+tile default_tile(false, "Default");
+tile grass_tile(sprite(1, 1, 1, 1), true, "Grass");
+tile sand_tile(sprite(4, 2, 1, 1), true, "Sand");
+tile water_tile(sprite(1, 3, 1, 1), true, "Water");
 _dirt_tile dirt_tile;
 selector tileSelector;

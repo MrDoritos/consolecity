@@ -12,6 +12,7 @@
 #include "render/camera.h"
 #include "render/sprite.h"
 #include "render/target.h"
+#include "sim/simulation.h"
 #include "ui/display.h"
 #include "world/entities.h"
 #include "world/game.h"
@@ -65,11 +66,12 @@ int wmain() {
 	fprintf(logFile, "[%li] Initialized color table\n", static_cast<long>(time(nullptr)));
 
 	mainAtlas.load("textures.png");
+	initPlaceholderSprites();
 
 	grass_sprite_random.set(&grass_sprite);
 	grass_sprite_random.add(&water_pipe_sprite);
 
-	fprintf(logFile, "[%li] Loaded texture\n", static_cast<long>(time(nullptr)));
+	fprintf(logFile, "[%li] Loaded texture and placeholder sprites\n", static_cast<long>(time(nullptr)));
 
 	adv::setThreadState(false);
 	adv::setThreadSafety(false);
@@ -87,8 +89,8 @@ int wmain() {
 
 	int key = 0;
 
-	auto tp1 = std::chrono::system_clock::now();
-	auto tp2 = std::chrono::system_clock::now();
+	auto tp1 = std::chrono::steady_clock::now();
+	auto tp2 = tp1;
 
 	fprintf(logFile, "[%li] Game loop\n", static_cast<long>(time(nullptr)));
 
@@ -139,22 +141,24 @@ int wmain() {
 						tileSelector.setArea(area.add(sizei(0, 0, -1, 0)));
 					break;
 				case 'z':
-					if (waterView) {
+					if (overlayView == OverlayView::Water) {
 						game.tileAreaLoop(tileSelector.selected.size, [&](posi p) {
 							water_pipe_tile.onPlaceEvent(getComplete(p));
 						});
 					} else {
 						game.place(tileSelector.selected.size, tileSelector.selected.parent);
 					}
+					simulation.runFullUpdate();
 					break;
 				case 'x':
-					if (waterView) {
+					if (overlayView == OverlayView::Water) {
 						game.tileAreaLoop(tileSelector.selected.size, [&](posi p) {
 							water_pipe_tile.onDestroyEvent(getComplete(p));
 						});
 					} else {
 						game.destroy(tileSelector.selected.size);
 					}
+					simulation.runFullUpdate();
 					break;
 				case '2':
 					tileSelector.next();
@@ -235,9 +239,12 @@ int wmain() {
 			case '0':
 				game.init({0, 0, tileMapWidth, tileMapHeight});
 				break;
-			case 'u':
-				waterView = !waterView;
+			case 'u': {
+				uint8_t nextView = (static_cast<uint8_t>(overlayView) + 1) %
+				                   static_cast<uint8_t>(OverlayView::Count);
+				overlayView = static_cast<OverlayView>(nextView);
 				break;
+			}
 			case 'i':
 				placementMode = !placementMode;
 				break;
@@ -250,9 +257,19 @@ int wmain() {
 			case 'l':
 				plopsOnly = !plopsOnly;
 				break;
+			case ' ':
+				simulation.clock.togglePause();
+				break;
+			case '-':
+				simulation.clock.speedDown();
+				break;
+			case '=':
+			case '+':
+				simulation.clock.speedUp();
+				break;
 			case 'k':
-				month++;
-				day = 1;
+				simulation.clock.skipMonth();
+				simulation.runFullUpdate();
 				break;
 			default:
 				handledGlobalKey = false;
@@ -263,24 +280,24 @@ int wmain() {
 
 		display();
 
-		tp2 = std::chrono::system_clock::now();
-		std::chrono::duration<float> elapsedTime = tp2 - tp1;
-		float elapsedTimef = std::chrono::duration_cast<std::chrono::microseconds>(elapsedTime).count() / 1000.0f;
+		tp2 = std::chrono::steady_clock::now();
+		float dtSeconds = std::chrono::duration<float>(tp2 - tp1).count();
+		float elapsedTimeMs = dtSeconds * 1000.0f;
 		tp1 = tp2;
 
 		adv::waitForReadyFrame();
 
 		{
 			char buf[50];
-			float fps = (elapsedTimef > 0.0f) ? ((1.0f / elapsedTimef) * 1000.0f) : 0.0f;
-			int len = snprintf(buf, sizeof(buf), "%.1f fps - %.1f ms ft", fps, elapsedTimef);
+			float fps = (elapsedTimeMs > 0.0f) ? (1000.0f / elapsedTimeMs) : 0.0f;
+			int len = snprintf(buf, sizeof(buf), "%.1f fps - %.1f ms ft", fps, elapsedTimeMs);
 			adv::write(static_cast<int>(getScreenOffsetX(0.5f, static_cast<float>(len))), 0, buf);
 		}
 
 		adv::draw();
 
-		// Issue random ticks (1% of map tiles per frame)
-		{
+		// Random tile ticks when simulation is running
+		if (!simulation.clock.paused) {
 			int ticksToIssue = static_cast<int>(tileMapWidth * tileMapHeight * 0.01f);
 			for (int i = 0; i < ticksToIssue; i++) {
 				int x = rand() % tileMapWidth;
@@ -294,45 +311,13 @@ int wmain() {
 			}
 		}
 
-		// Game calendar
-		if (microday++ > 30) {
-			microday = 0;
-			day++;
-			if (day > 31) {
-				month++;
-				day = 1;
-				fprintf(logFile, "Month %i\n", month);
-			}
-		}
-
-		if (microday == 0) {
-			switch (day) {
-				case 1:
-					// Reserved for road connection pass
-					break;
-				case 2:
-					commercialJobs = 0;
-					industrialJobs = 0;
-					residentialCapacity = 0;
-					commercialPopulation = 0;
-					industrialPopulation = 0;
-					population = 0;
-
-					commercialDemand = static_cast<float>(commercialPopulation + 1) / static_cast<float>(commercialJobs + 1);
-					industrialDemand = static_cast<float>(industrialPopulation + 1) / static_cast<float>(industrialJobs + 1);
-					residentialDemand = static_cast<float>(population + 1) / static_cast<float>(residentialCapacity + 1);
-					break;
-				case 3: {
-					network_summary sm = balanceNetworks(WATER, isWaterNetwork);
-					waterSupply = sm.supply;
-					waterDemand = sm.demand;
-					waterNetworks = sm.networks;
-					graphicsUpdate = true;
-					break;
-				}
-				default:
-					break;
-			}
+		// Real-time delta-time simulation clock & scheduled network updates
+		ClockTickResult tick = simulation.update(dtSeconds);
+		if (tick.monthChanged() && logFile) {
+			fprintf(logFile, "Year %i Month %i (Power %.0f/%.0f, Water %.0f/%.0f)\n",
+			        simulation.clock.year, simulation.clock.month,
+			        simulation.stats.power.used, simulation.stats.power.maxSupply,
+			        simulation.stats.water.used, simulation.stats.water.maxSupply);
 		}
 	}
 

@@ -8,6 +8,7 @@
 
 #include "math/geometry.h"
 #include "render/sprite.h"
+#include "sim/utility.h"
 #include "world/tile_data.h"
 
 struct plop;
@@ -18,12 +19,11 @@ struct tileComplete;
 struct _dirt_tile;
 struct _water_pipe_tile;
 struct selector;
-struct network_provider_plop;
 struct traffic_plop;
 struct plop_connecting;
 
 extern FILE *logFile;
-extern bool waterView;
+extern OverlayView overlayView;
 extern bool graphicsUpdate;
 
 tilePartial *getPartial(int x, int y);
@@ -152,105 +152,12 @@ struct tileEventHandler {
 	virtual void onDestroyEvent(tileEvent e) { (void)e; }
 	virtual void onUpdateEvent(tileEvent e) { (void)e; }
 	virtual void onRandomEvent(tileEvent e) { (void)e; }
-	virtual void onNetworkEvent(tileEvent e) { (void)e; }
 };
-
-struct network_value {
-	network_value() : supply(0), stored(0), demand(0), consumer(false) {}
-
-	explicit network_value(net_t network_val) : network_value() {
-		if (network_val > 0) {
-			supply = stored = network_val;
-			consumer = false;
-		} else {
-			demand = -network_val;
-			stored = 0;
-			consumer = true;
-		}
-	}
-
-	network_value(net_t supply, net_t demand)
-		: supply(supply), stored(0), demand(demand), consumer(demand > 0 && supply <= 0) {}
-
-	virtual ~network_value() = default;
-
-	// Demand for network
-	virtual net_t getDemand() const {
-		return consumer ? (demand - stored) : demand;
-	}
-	// Supply for network
-	virtual net_t getSupply() const {
-		return consumer ? 0 : stored;
-	}
-	virtual net_t getStored() const {
-		return stored;
-	}
-
-	// Consumes up to getDemand() from amount, returns unconsumed leftover
-	virtual net_t give(net_t amount) {
-		if (amount <= 0)
-			return 0;
-		net_t need = getDemand();
-		if (amount >= need) {
-			stored += need;
-			return amount - need;
-		}
-		stored += amount;
-		return 0;
-	}
-
-	// Removes up to amount from supply, returns amount actually taken
-	virtual net_t take(net_t amount) {
-		if (amount <= 0)
-			return 0;
-		net_t have = getSupply();
-		if (amount > have) {
-			stored = 0;
-			return have;
-		}
-		stored -= amount;
-		return amount;
-	}
-
-	virtual bool isSupply() const { return !consumer; }
-	virtual bool isDemand() const { return consumer; }
-	virtual bool isSaturated() const { return getSupply() == getDemand(); }
-
-	virtual void onNetworkEvent(tileEvent e);
-
-private:
-	net_t supply;
-	net_t stored;
-	net_t demand;
-	bool consumer;
-};
-
-struct network_provider {
-	float efficiency = 1.0f; // 0-1
-	float funding = 1.0f;
-	float monthlyCost = 0.0f;
-
-	network_value *water = nullptr;
-	network_value *power = nullptr;
-	network_value *pollution = nullptr;
-	network_value *crime = nullptr;
-	network_value *health = nullptr;
-	network_value *education = nullptr;
-	network_value *traffic = nullptr;
-	network_value *wealth = nullptr;
-
-	virtual ~network_provider() = default;
-	virtual std::vector<network_value *> getList();
-	virtual void free();
-	virtual network_value *getNetwork(tileEvent e);
-	virtual void onNetworkEvent(tileEvent e);
-};
-
-extern network_provider no_provider;
 
 struct tileBase : public tileEventHandler {
 	int id = 0;
 	int typeId = 0;
+	const char *name = "Tile";
 
 	virtual void render(tileEvent e) = 0;
 
@@ -286,16 +193,6 @@ struct tileBase : public tileEventHandler {
 	virtual void getNeighbors(tileEvent e, tileComplete *neighbors);
 	virtual void copyState(tilePartial *tile) = 0;
 
-	virtual network_provider *getNetworkProvider(tileEvent e) {
-		(void)e;
-		return nullptr;
-	}
-	void onNetworkEvent(tileEvent e) override {
-		network_provider *net = getNetworkProvider(e);
-		if (net != nullptr)
-			net->onNetworkEvent(e);
-	}
-
 	virtual plop *getPlop(tileEvent e);
 	virtual plop *getPlop() { return nullptr; }
 	virtual std::vector<tileComplete> getTiles(tileEvent e);
@@ -305,10 +202,11 @@ struct tileBase : public tileEventHandler {
 struct tile : public tileBase {
 	sprite tex;
 
-	explicit tile(bool add = false) : tile(sprite(0, 0, 1, 1), add) {}
-	tile(sprite tex, bool add = false);
-	tile(int t0, int t1, int t2, int t3, bool skip = false)
-		: tile(sprite(t0, t1, t2 - t0, t3 - t1), !skip) {}
+	explicit tile(bool add = false, const char *tileName = "Tile")
+		: tile(sprite(0, 0, 1, 1), add, tileName) {}
+	tile(sprite tex, bool add = false, const char *tileName = "Tile");
+	tile(int t0, int t1, int t2, int t3, bool skip = false, const char *tileName = "Tile")
+		: tile(sprite(t0, t1, t2 - t0, t3 - t1), !skip, tileName) {}
 
 	void setAtlas(int a, int b, int c, int d) {
 		tex.setAtlas({a, b, c - a, d - b});
@@ -318,11 +216,6 @@ struct tile : public tileBase {
 
 	void copyState(tilePartial *tp) override {
 		tp->id = static_cast<uint8_t>(id);
-	}
-
-	network_provider *getNetworkProvider(tileEvent e) override {
-		(void)e;
-		return nullptr;
 	}
 
 	plop *getPlop(tileEvent e) override {
@@ -338,8 +231,8 @@ struct tile : public tileBase {
 };
 
 struct tileable : public tile {
-	explicit tileable(simple_connecting_sprite tex, bool add = false)
-		: tile(add), tex_connecting(tex) {}
+	explicit tileable(simple_connecting_sprite tex, bool add = false, const char *tileName = "Tileable")
+		: tile(add, tileName), tex_connecting(tex) {}
 
 	simple_connecting_sprite tex_connecting;
 
@@ -348,7 +241,8 @@ struct tileable : public tile {
 };
 
 struct plop : public tileBase {
-	plop(sprite *tex, int plop_width = 1, int plop_height = 1, bool placeable = true);
+	plop(sprite *tex, int plop_width = 1, int plop_height = 1, bool placeable = true,
+	     const char *plopName = "Building", UtilityNode node = {});
 	plop();
 	~plop() override;
 
@@ -389,26 +283,18 @@ struct plop : public tileBase {
 	void free() override { delete this; }
 	void setSize(tileEvent e) override { size = e.size; }
 	virtual bool isPlaceable(tileEvent e);
-
-	network_provider *getNetworkProvider(tileEvent e) override {
-		(void)e;
-		return net;
-	}
-	void onNetworkEvent(tileEvent e) override {
-		if (net != nullptr)
-			net->onNetworkEvent(e);
-	}
 	void onPlaceEvent(tileEvent e) override;
 
 	int initial_id = 0;
 	sizei size;
 	sprite *tex = nullptr;
-	network_provider *net = nullptr;
+	UtilityNode utility;
 };
 
 struct plop_connecting : public plop {
-	explicit plop_connecting(simple_connecting_sprite *tex, bool placeable = true)
-		: plop(tex, 1, 1, placeable) {}
+	explicit plop_connecting(simple_connecting_sprite *tex, bool placeable = true,
+	                         const char *plopName = "Connecting", UtilityNode node = {})
+		: plop(tex, 1, 1, placeable, plopName, std::move(node)) {}
 
 	tileBase *clone() override {
 		return plop::clone<plop_connecting>(this);
@@ -418,8 +304,9 @@ struct plop_connecting : public plop {
 };
 
 struct traffic_plop : public plop {
-	traffic_plop(simple_connecting_sprite *tex, int basic_type, int plop_width = 1, int plop_height = 1, bool placeable = true)
-		: plop(tex, plop_width, plop_height, placeable) {
+	traffic_plop(simple_connecting_sprite *tex, int basic_type, int plop_width = 1, int plop_height = 1,
+	             bool placeable = true, const char *plopName = "Road", UtilityNode node = {})
+		: plop(tex, plop_width, plop_height, placeable, plopName, std::move(node)) {
 		typeId = basic_type;
 	}
 
@@ -429,25 +316,6 @@ struct traffic_plop : public plop {
 		return plop::clone<traffic_plop>(this);
 	}
 	void free() override { delete this; }
-};
-
-struct network_provider_plop : public plop {
-	network_provider_plop(sprite *tex, net_t water, net_t power, int plop_width = 1, int plop_height = 1, bool placeable = false);
-	~network_provider_plop() override;
-
-	void free() override;
-	void onPlaceEvent(tileEvent e) override;
-	network_provider *getNetworkProvider(tileEvent e) override {
-		(void)e;
-		return net;
-	}
-	void onNetworkEvent(tileEvent e) override {
-		plop::onNetworkEvent(e);
-	}
-	tileBase *clone() override;
-
-	net_t _water = 0;
-	net_t _power = 0;
 };
 
 struct selector : public tile {
@@ -476,14 +344,13 @@ struct selector : public tile {
 	}
 };
 
-network_value *getNetwork(tileEvent e, int type);
-
 struct _dirt_tile : public tile {
 	void render(tileEvent e) override;
 };
 
 struct _water_pipe_tile : public tileable {
-	_water_pipe_tile() : tileable(simple_connecting_sprite(&water_pipe_sprite, &water_pipe_con_sprite)) {}
+	_water_pipe_tile()
+		: tileable(simple_connecting_sprite(&water_pipe_sprite, &water_pipe_con_sprite), false, "Water Pipe") {}
 
 	bool isSameType(tileComplete tc) override {
 		return tc.partial != nullptr && tc.partial->hasUnderground(UNDERGROUND_WATER_PIPE);
@@ -500,16 +367,18 @@ struct _water_pipe_tile : public tileable {
 	}
 };
 
-extern network_provider_plop water_tower_plop;
-extern network_provider_plop water_well_plop;
-extern network_provider_plop water_pump_large_plop;
+extern plop power_plant_plop;
+extern plop power_line_plop;
+extern plop water_tower_plop;
+extern plop water_well_plop;
+extern plop water_pump_large_plop;
 
 extern traffic_plop road_plop;
 extern traffic_plop street_plop;
 extern plop_connecting pool_plop;
 
-extern network_provider_plop tall_building_plop;
-extern network_provider_plop building1_plop;
+extern plop tall_building_plop;
+extern plop building1_plop;
 extern plop building2_plop;
 extern plop building3_plop;
 extern plop building4_plop;

@@ -18,6 +18,8 @@ CORE_SRCS := \
 	src/render/camera.cpp \
 	src/render/target.cpp \
 	src/render/sprite.cpp \
+	src/sim/sim_clock.cpp \
+	src/sim/simulation.cpp \
 	src/world/entities.cpp \
 	src/world/game.cpp \
 	src/ui/display.cpp

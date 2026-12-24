@@ -1,9 +1,12 @@
 #include "world/game.h"
 
+#include <algorithm>
 #include <cstdlib>
 #include <ctime>
+#include <unordered_set>
 
 #include "render/camera.h"
+#include "sim/simulation.h"
 
 tilePartial *tileMap = nullptr;
 int tileMapHeight = 100;
@@ -11,32 +14,8 @@ int tileMapWidth = 100;
 
 FILE *logFile = stderr;
 
-float waterSupply = 0.0f;
-float waterDemand = 0.0f;
-int waterNetworks = 0;
-
-int commercialJobs = 0;
-int commercialPopulation = 0;
-float commercialDemand = 0.5f;
-int industrialJobs = 0;
-int industrialPopulation = 0;
-float industrialDemand = 0.5f;
-int residentialCapacity = 0;
-int population = 0;
-float residentialDemand = 0.5f;
-float environment = 0.5f;
-float health = 0.5f;
-float safety = 0.5f;
-float traffic = 0.5f;
-float education = 0.5f;
-float landvalue = 0.5f;
-
-int microday = 0;
-int day = 1;
-int month = 1;
-
 bool placementMode = false;
-bool waterView = false;
+OverlayView overlayView = OverlayView::Normal;
 bool infoMode = false;
 bool statsMode = false;
 bool queryMode = false;
@@ -117,7 +96,6 @@ void _game::fireEvent(tileEvent e) {
 		        e.size.x + e.size.width, e.size.y + e.size.height);
 	}
 
-	// Single tile fast-path
 	if (e.size.width == 1 && e.size.height == 1) {
 		if (e.plop_instance && !e.plop_instance->stale(e)) {
 			e.plop_instance->handle(e);
@@ -128,7 +106,6 @@ void _game::fireEvent(tileEvent e) {
 		return;
 	}
 
-	// Area dispatch: fire once per unique plop instance and once per tile
 	std::unordered_set<int> handledPlops;
 	for (tileComplete tc : getTiles(e.size)) {
 		if (tc.parent && !tc.parent->stale(tc))
@@ -243,42 +220,16 @@ void _game::init(sizei mapsize) {
 	srand(static_cast<unsigned int>(time(nullptr)));
 
 	tileSelector.reset();
-	tileSelector.setPos({3, 3});
+	tileSelector.setPos({4, 4});
 
 	mainCamera.setZoom(10.0f);
 	mainCamera.centerOn(tileSelector.selected.size);
-	waterView = false;
+	overlayView = OverlayView::Normal;
 	placementMode = false;
 	infoMode = false;
 	statsMode = false;
 	plopsOnly = false;
 	graphicsUpdate = true;
-
-	waterSupply = 0.0f;
-	waterDemand = 0.0f;
-	waterNetworks = 0;
-
-	commercialJobs = 0;
-	commercialPopulation = 0;
-	industrialJobs = 0;
-	industrialPopulation = 0;
-	residentialCapacity = 0;
-	population = 0;
-
-	residentialDemand = 0.5f;
-	commercialDemand = 0.5f;
-	industrialDemand = 0.5f;
-
-	microday = 0;
-	day = 1;
-	month = 1;
-
-	environment = 0.5f;
-	health = 0.5f;
-	safety = 0.5f;
-	traffic = 0.5f;
-	education = 0.5f;
-	landvalue = 0.5f;
 
 	clearMapPlops();
 	if (tileMap != nullptr) {
@@ -291,21 +242,29 @@ void _game::init(sizei mapsize) {
 	tileMapHeight = mapSize.height;
 	tileMap = new tilePartial[tileMapWidth * tileMapHeight];
 
-	// Initialize base grass terrain in one pass
 	int count = tileMapWidth * tileMapHeight;
 	for (int i = 0; i < count; i++) {
 		grass_tile.copyState(&tileMap[i]);
 	}
 
-	if (logFile)
-		fprintf(logFile, "grass_tile %p\n", static_cast<void *>(&grass_tile));
+	simulation.reset(mapSize);
 
-	if (isInBounds(sizei{2, 2, 1, 1})) game.place({2, 2, 1, 1}, &water_tower_plop);
-	if (isInBounds(sizei{3, 2, 1, 1})) game.place({3, 2, 1, 1}, &water_tower_plop);
+	// Starter layout showcasing power plant -> spaced power pylons -> water towers -> buildings + road
+	if (isInBounds(sizei{9, 2, 2, 2})) game.place({9, 2, 2, 2}, &power_plant_plop);
+	if (isInBounds(sizei{8, 2, 1, 1})) game.place({8, 2, 1, 1}, &power_line_plop);
+	if (isInBounds(sizei{5, 2, 1, 1})) game.place({5, 2, 1, 1}, &power_line_plop);
 	if (isInBounds(sizei{4, 2, 1, 1})) game.place({4, 2, 1, 1}, &water_tower_plop);
-	if (isInBounds(sizei{5, 2, 1, 1})) game.place({5, 2, 1, 1}, &water_tower_plop);
+	if (isInBounds(sizei{3, 2, 1, 1})) game.place({3, 2, 1, 1}, &water_tower_plop);
+	if (isInBounds(sizei{2, 2, 1, 1})) game.place({2, 2, 1, 1}, &water_tower_plop);
+	if (isInBounds(sizei{4, 3, 1, 1})) game.place({4, 3, 1, 1}, &power_line_plop);
 	if (isInBounds(sizei{2, 4, 2, 2})) game.place({2, 4, 2, 2}, &building3_plop);
 	if (isInBounds(sizei{4, 4, 2, 1})) game.place({4, 4, 2, 1}, &building2_plop);
+	for (int rx = 2; rx <= 6; rx++) {
+		if (isInBounds(sizei{rx, 6, 1, 1}))
+			game.place({rx, 6, 1, 1}, &road_plop);
+	}
+
+	simulation.runFullUpdate();
 }
 
 tilePartial *getPartial(int x, int y) {
@@ -340,53 +299,4 @@ tileEvent getEvent(sizei p) {
 	tileEvent e = getComplete(p.start());
 	e.size = p;
 	return e;
-}
-
-bool isWaterNetwork(tileComplete tc) {
-	return tc.partial != nullptr && tc.partial->hasUnderground(UNDERGROUND_WATER_PIPE);
-}
-
-std::vector<tileComplete> walk_network(tileComplete start, bool (*meetsCriteria)(tileComplete), std::vector<tileComplete> &network) {
-	if (start.partial == nullptr || !game.isInBounds(start.size.start()))
-		return network;
-
-	std::unordered_set<int> visited;
-	std::queue<tileComplete> frontier;
-
-	auto keyFor = [](const tileComplete &tc) {
-		return tc.size.y * tileMapWidth + tc.size.x;
-	};
-
-	for (const tileComplete &existing : network) {
-		visited.insert(keyFor(existing));
-	}
-
-	int startKey = keyFor(start);
-	if (visited.insert(startKey).second) {
-		frontier.push(start);
-	}
-
-	while (!frontier.empty()) {
-		tileComplete current = frontier.front();
-		frontier.pop();
-		network.push_back(current);
-
-		posi p = current.size.start();
-		posi neighbors[4] = {p.north(), p.east(), p.south(), p.west()};
-
-		for (int i = 0; i < 4; i++) {
-			if (!game.isInBounds(neighbors[i]))
-				continue;
-			int nKey = neighbors[i].y * tileMapWidth + neighbors[i].x;
-			if (visited.count(nKey) > 0)
-				continue;
-			tileComplete next = getComplete(neighbors[i]);
-			if (meetsCriteria(next)) {
-				visited.insert(nKey);
-				frontier.push(next);
-			}
-		}
-	}
-
-	return network;
 }

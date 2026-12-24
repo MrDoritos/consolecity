@@ -1,6 +1,7 @@
 #include <cassert>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <set>
 #include <vector>
 
@@ -9,6 +10,8 @@
 #include "render/camera.h"
 #include "render/sprite.h"
 #include "render/target.h"
+#include "sim/sim_clock.h"
+#include "sim/simulation.h"
 #include "ui/display.h"
 #include "world/entities.h"
 #include "world/game.h"
@@ -29,7 +32,6 @@ static void test_geometry_bounds_and_ops() {
 	assert((a - b) == posi(2, 2));
 
 	sizei map(0, 0, 100, 100);
-	// Edge tiles must be in-bounds (fixes half-open end() bug)
 	assert(map.contains(sizei(0, 0, 1, 1)));
 	assert(map.contains(sizei(99, 99, 1, 1)));
 	assert(map.contains(sizei(98, 98, 2, 2)));
@@ -38,7 +40,6 @@ static void test_geometry_bounds_and_ops() {
 	assert(!map.contains(sizei(100, 0, 1, 1)));
 	assert(!map.contains(sizei(0, 0, 0, 1)));
 
-	// Full AABB overlap tests (including crossing and containment)
 	sizei big(0, 0, 20, 20);
 	sizei small(5, 5, 2, 2);
 	assert(big.overlaps(small));
@@ -67,7 +68,6 @@ static void test_piece_strict_weak_ordering() {
 		}
 	}
 
-	// Verify irreflexivity and asymmetry across all pairs
 	for (size_t i = 0; i < items.size(); i++) {
 		assert(!(items[i] < items[i]));
 		for (size_t j = 0; j < items.size(); j++) {
@@ -80,7 +80,6 @@ static void test_piece_strict_weak_ordering() {
 	std::set<piece> s(items.begin(), items.end());
 	assert(s.size() == items.size());
 
-	// Verify tileComplete strict weak ordering too
 	tileComplete tc1(&grass_tile, nullptr, sizei(0, 2, 1, 1));
 	tileComplete tc2(&grass_tile, nullptr, sizei(1, 1, 1, 1));
 	assert(tc1 < tc2);
@@ -92,7 +91,6 @@ static void test_tile_partial_bitfields() {
 	assert(!tp.isPlop());
 	assert(tp.getPlopId() == 0);
 
-	// Plop ID must NOT clobber buildingId or animationProgress
 	tp.setBuildingId(11);
 	tp.setAnimationProgress(4.0f / 7.0f);
 	tp.setPlopId(123456);
@@ -107,7 +105,6 @@ static void test_tile_partial_bitfields() {
 	assert(tp.getPlopId() == 0);
 	assert(tp.getBuildingId() == 11);
 
-	// Underground flags toggle and clear cleanly
 	assert(!tp.hasUnderground(UNDERGROUND_WATER_PIPE));
 	tp.setUnderground(UNDERGROUND_WATER_PIPE);
 	assert(tp.hasUnderground(UNDERGROUND_WATER_PIPE));
@@ -129,39 +126,41 @@ static void test_pixel_image_and_sprites() {
 	assert(img.stbi == true);
 	assert(img.getWidth() == 32 && img.getHeight() == 32);
 
-	// Out-of-range sampling must clamp safely (no UB/OOB)
 	pixel pNeg = img.sampleImage(-1.0f, -1.0f);
 	pixel pOver = img.sampleImage(2.0f, 2.0f);
 	assert(pNeg.r == 255 && pOver.r == 255);
 
-	// Blank switches ownership away from stbi cleanly
 	img.blank({8, 8});
 	assert(img.stbi == false);
 	assert(img.sampleImage(0.5f, 0.5f).a == 0);
 
-	// Transparent pixels in overlay must not overwrite opaque destination pixels
 	pixel_image dst;
 	dst.blank({4, 4});
-	// Fill dst with opaque red
 	for (int i = 0; i < 4 * 4; i++) {
 		dst.textureData[i * 4 + 0] = 200;
 		dst.textureData[i * 4 + 3] = 255;
 	}
 	pixel_image transparentSrc;
-	transparentSrc.blank({4, 4}); // all alpha == 0
+	transparentSrc.blank({4, 4});
 	dst.overlay(&transparentSrc);
 	assert(dst.sampleImage(0.5f, 0.5f).r == 200);
 	assert(dst.sampleImage(0.5f, 0.5f).a == 255);
 
-	// sprite::setAtlas updates atlasPixelArea and dimensions
 	mainAtlas.blank({256, 256});
+	initPlaceholderSprites();
+	assert(power_plant_sprite.getDim() == posi(32, 48));
+	assert(power_plant_sprite.sampleImage(0.5f, 0.7f).a == 255);
+	// Corners outside the bottom 2x2 isometric diamond must remain transparent (no overlap on front tiles)
+	assert(power_plant_sprite.sampleImage(0.99f, 0.99f).a == 0);
+	assert(power_plant_sprite.sampleImage(0.01f, 0.99f).a == 0);
+	assert(powered_tile_sprite.sampleImage(0.5f, 0.5f).a == 255);
+
 	sprite sp(0, 0, 1, 1);
 	assert(sp.atlasPixelArea == sizei(0, 0, 16, 16));
 	sp.setAtlas({2, 3, 2, 3});
 	assert(sp.atlasPixelArea == sizei(32, 48, 32, 48));
 	assert(sp.getDim() == posi(32, 48));
 
-	// retained_target flags initialize properly and prune cleanly
 	clear_retained_targets();
 	retained_target *rt = make_or_get_retained_target(&sp, {0, 0, 8, 4}, 0);
 	assert(rt->persistent == false);
@@ -182,7 +181,6 @@ static void test_place_destroy_and_stale() {
 
 	size_t baselineInstances = registry.instances.size();
 
-	// Place a 2x2 building at (10, 10)
 	game.place({10, 10, 2, 2}, &building3_plop);
 	assert(registry.instances.size() == baselineInstances + 1);
 
@@ -190,10 +188,9 @@ static void test_place_destroy_and_stale() {
 	assert(origin.plop_instance != nullptr);
 	assert(origin.partial->isPlop());
 	int plopId = origin.plop_instance->id;
-	assert(plopId != building3_plop.id); // Must be cloned instance, NOT prototype
+	assert(plopId != building3_plop.id);
 	assert(registry.getInstance(plopId) == origin.plop_instance);
 
-	// All 4 tiles share the exact same plop instance and stale() is false
 	for (int x = 10; x < 12; x++) {
 		for (int y = 10; y < 12; y++) {
 			tileComplete tc = getComplete(x, y);
@@ -204,7 +201,6 @@ static void test_place_destroy_and_stale() {
 		}
 	}
 
-	// Destroying a single tile of the 2x2 building must clear ALL 4 tiles and free the instance
 	game.destroy({11, 11, 1, 1});
 	assert(registry.getInstance(plopId) == nullptr);
 	assert(registry.instances.size() == baselineInstances);
@@ -217,12 +213,10 @@ static void test_place_destroy_and_stale() {
 		}
 	}
 
-	// Verify destroying a multi-tile area covering an entire 2x2 building doesn't double-free
 	game.place({12, 12, 2, 2}, &building3_plop);
 	game.destroy({12, 12, 2, 2});
 	assert(registry.instances.size() == baselineInstances);
 
-	// Edge placement at (19, 19) works now that contains() is fixed
 	game.place({19, 19, 1, 1}, &water_well_plop);
 	tileComplete edge = getComplete(19, 19);
 	assert(edge.plop_instance != nullptr);
@@ -231,41 +225,193 @@ static void test_place_destroy_and_stale() {
 	game.shutdown();
 }
 
-static void test_water_pipes_and_network_balancing() {
+static void test_sim_clock_and_speeds() {
+	SimClock clk;
+	assert(clk.year == 1 && clk.month == 1 && clk.day == 1);
+	assert(std::strcmp(clk.speedLabel(), "1x") == 0);
+
+	// 4 steps of 0.25s at 1x -> 1 day
+	ClockTickResult t1 = clk.advance(0.25f);
+	assert(t1.daysAdvanced == 0);
+	clk.advance(0.25f);
+	clk.advance(0.25f);
+	ClockTickResult t4 = clk.advance(0.25f);
+	assert(t4.daysAdvanced == 1 && clk.day == 2);
+
+	// Pause stops time completely
+	clk.togglePause();
+	assert(std::strcmp(clk.speedLabel(), "PAUSED") == 0);
+	ClockTickResult tp = clk.advance(0.25f);
+	assert(tp.daysAdvanced == 0 && clk.day == 2);
+
+	// Speed up unpauses and steps 1x -> 2x -> 4x
+	clk.speedUp();
+	assert(!clk.paused && std::strcmp(clk.speedLabel(), "1x") == 0);
+	clk.speedUp();
+	assert(std::strcmp(clk.speedLabel(), "2x") == 0);
+	clk.speedUp();
+	assert(std::strcmp(clk.speedLabel(), "4x") == 0);
+
+	// At 4x, one 0.25s frame advances 1 full day
+	ClockTickResult tf = clk.advance(0.25f);
+	assert(tf.daysAdvanced == 1 && clk.day == 3);
+
+	// Skip month and year rollover
+	for (int m = 0; m < 12; m++) {
+		ClockTickResult sm = clk.skipMonth();
+		assert(sm.monthChanged());
+	}
+	assert(clk.year == 2 && clk.month == 1 && clk.day == 1);
+}
+
+static void test_power_water_dependency_and_fcfs() {
 	logFile = nullptr;
-	game.init({0, 0, 20, 20});
-
-	// Clear default buildings so we have a clean test grid
-	game.destroy({0, 0, 20, 20});
-
-	// Place one water tower (supply=1200) at (2, 2) and connect pipes to (7, 2)
-	game.place({2, 2, 1, 1}, &water_tower_plop);
-	for (int x = 3; x <= 7; x++) {
-		water_pipe_tile.onPlaceEvent(getComplete(x, 2));
-		assert(getPartial(x, 2)->hasUnderground(UNDERGROUND_WATER_PIPE));
+	game.init({0, 0, 24, 24});
+	game.destroy({0, 0, 24, 24});
+	for (int y = 0; y < 24; y++) {
+		for (int x = 0; x < 24; x++) {
+			getPartial(x, y)->setUnderground(0);
+		}
 	}
 
-	// Place two water-consuming buildings near pipe end (tall_building demands 800, building1 demands 400)
-	game.place({8, 2, 1, 1}, &tall_building_plop);
-	game.place({8, 3, 1, 1}, &building1_plop);
+	// Power plant at (2, 2, 2x2) -> power line at (4, 2) -> water tower at (5, 2)
+	game.place({2, 2, 2, 2}, &power_plant_plop);
+	game.place({4, 2, 1, 1}, &power_line_plop);
+	game.place({5, 2, 1, 1}, &water_tower_plop);
 
-	network_summary sm = balanceNetworks(WATER, isWaterNetwork);
-	assert(sm.networks == 1);
-	assert(std::fabs(sm.supply - 1200.0f) < 0.01f);
-	assert(std::fabs(sm.demand - 1200.0f) < 0.01f);
-	assert(std::fabs(sm.used - 1200.0f) < 0.01f);
-	assert(getPartial(7, 2)->hasWater());
-	assert(getPartial(8, 2)->hasWater());
+	// Pipe from water tower (5, 2) down to (5, 6), and power line from (5, 3) to (5, 5)
+	for (int y = 3; y <= 6; y++) {
+		water_pipe_tile.onPlaceEvent(getComplete(5, y));
+	}
+	game.place({5, 3, 1, 1}, &power_line_plop);
+	game.place({5, 4, 1, 1}, &power_line_plop);
 
-	// Destroy pipe at (4, 2) — consumers at x=8 are now >5 tiles from (3, 2) and should disconnect
-	water_pipe_tile.onDestroyEvent(getComplete(4, 2));
-	assert(!getPartial(4, 2)->hasUnderground(UNDERGROUND_WATER_PIPE));
+	// Adjacent buildings conduct power to each other (SimCity hybrid!)
+	game.place({5, 5, 1, 1}, &building1_plop);
+	game.place({6, 5, 1, 1}, &tall_building_plop);
+	game.place({5, 6, 1, 1}, &road_plop);
+	game.place({6, 6, 1, 1}, &road_plop);
 
-	network_summary sm2 = balanceNetworks(WATER, isWaterNetwork);
-	assert(sm2.networks == 1);
-	assert(std::fabs(sm2.supply - 1200.0f) < 0.01f);
-	assert(std::fabs(sm2.demand - 0.0f) < 0.01f);
-	assert(!getPartial(9, 2)->hasWater());
+	simulation.runFullUpdate();
+
+	plop *wt = getComplete(5, 2).plop_instance;
+	plop *b1 = getComplete(5, 5).plop_instance;
+	plop *tb = getComplete(6, 5).plop_instance;
+	assert(wt && b1 && tb);
+	assert(wt->utility.powered);
+	assert(b1->utility.powered && b1->utility.watered && b1->utility.roadConnected);
+	assert(tb->utility.powered && tb->utility.watered && tb->utility.roadConnected);
+	assert(!b1->utility.hasWarning());
+	assert(!tb->utility.hasWarning());
+	assert(getPartial(5, 5)->hasPower());
+	assert(getPartial(5, 5)->hasWater());
+
+	// Cutting the power line at (4, 2) isolates power plant -> water tower loses power -> stops pumping water!
+	game.destroy({4, 2, 1, 1});
+	simulation.runFullUpdate();
+
+	assert(!wt->utility.powered);
+	assert(!b1->utility.powered);
+	assert(!tb->utility.powered);
+	assert(b1->utility.hasWarning());
+	// Drain water tower's local storage over subsequent monthly updates -> eventually dry
+	for (int i = 0; i < 4; i++) {
+		simulation.runFullUpdate();
+	}
+	assert(!b1->utility.watered);
+	assert(!tb->utility.watered);
+
+	// Test FCFS water shortage using an off-grid rural water well (500 supply, 250 storage -> 750 initial, 500 steady)
+	game.destroy({0, 0, 24, 24});
+	for (int y = 0; y < 24; y++) {
+		for (int x = 0; x < 24; x++) {
+			getPartial(x, y)->setUnderground(0);
+		}
+	}
+	game.place({10, 10, 1, 1}, &water_well_plop);
+	for (int x = 11; x <= 14; x++) {
+		water_pipe_tile.onPlaceEvent(getComplete(x, 10));
+	}
+	// Near consumer: building4 demands 200 water; Far consumer: tall_building demands 800 water
+	game.place({11, 11, 1, 1}, &building4_plop);
+	game.place({14, 11, 1, 1}, &tall_building_plop);
+
+	// Run 2 cycles so well storage is spent and steady-state 500 water is contested
+	simulation.runFullUpdate();
+	simulation.runFullUpdate();
+
+	plop *nearB = getComplete(11, 11).plop_instance;
+	plop *farB = getComplete(14, 11).plop_instance;
+	assert(nearB && farB);
+	assert(nearB->utility.watered); // Closest consumer gets water first (FCFS)
+	assert(!farB->utility.watered); // Farther consumer (needs 800, only ~300 left) is starved
+
+	game.shutdown();
+}
+
+static void test_pylon_radius_transmission() {
+	logFile = nullptr;
+	game.init({0, 0, 24, 24});
+	game.destroy({0, 0, 24, 24});
+
+	// Power plant at (2, 2, 2x2) + adjacent Pylon A at (4, 2)
+	game.place({2, 2, 2, 2}, &power_plant_plop);
+	game.place({4, 2, 1, 1}, &power_line_plop);
+
+	// Pylon B at (8, 2): distance 4 <= 5 across empty grass -> should receive power
+	game.place({8, 2, 1, 1}, &power_line_plop);
+	game.place({9, 2, 1, 1}, &building4_plop);
+
+	// Pylon C at (15, 2): distance 7 > 5 from Pylon B -> out of range
+	game.place({15, 2, 1, 1}, &power_line_plop);
+	game.place({16, 2, 1, 1}, &building4_plop);
+
+	simulation.runFullUpdate();
+
+	plop *nearBuilding = getComplete(9, 2).plop_instance;
+	plop *farBuilding = getComplete(16, 2).plop_instance;
+	assert(nearBuilding && farBuilding);
+	assert(nearBuilding->utility.powered);
+	assert(!farBuilding->utility.powered);
+	assert(simulation.powerLinks.size() == 1);
+	assert(simulation.powerLinks[0].powered);
+
+	// Add relay Pylon D at (12, 2) (dist 4 from B, dist 3 from C) -> chains power to farBuilding
+	game.place({12, 2, 1, 1}, &power_line_plop);
+	simulation.runFullUpdate();
+
+	assert(farBuilding->utility.powered);
+	assert(simulation.powerLinks.size() == 3);
+
+	game.shutdown();
+}
+
+static void test_road_connectivity_and_service_fields() {
+	logFile = nullptr;
+	game.init({0, 0, 20, 20});
+	game.destroy({0, 0, 20, 20});
+
+	// Isolated building has no road access
+	game.place({10, 10, 1, 1}, &building4_plop);
+	simulation.runFullUpdate();
+	plop *b = getComplete(10, 10).plop_instance;
+	assert(b && !b->utility.roadConnected);
+	assert(b->utility.hasWarning());
+
+	// Place road within 2 tiles -> building gains road connectivity
+	game.place({10, 12, 1, 1}, &road_plop);
+	simulation.runFullUpdate();
+	assert(b->utility.roadConnected);
+
+	// Service fields: power plant raises local pollution & lowers land value; pool raises land value
+	float basePol = simulation.services.get(ServiceType::Pollution, 4, 4);
+	float baseLv = simulation.services.get(ServiceType::LandValue, 15, 15);
+	game.place({3, 3, 2, 2}, &power_plant_plop);
+	game.place({15, 15, 1, 1}, &pool_plop);
+	simulation.runFullUpdate();
+
+	assert(simulation.services.get(ServiceType::Pollution, 4, 4) > basePol);
+	assert(simulation.services.get(ServiceType::LandValue, 15, 15) > baseLv);
 
 	game.shutdown();
 }
@@ -277,7 +423,6 @@ static void test_camera_projection_and_culling() {
 	cam.setZoom(8.0f);
 	cam.centerOn(posf{25.0f, 30.0f});
 
-	// Target must map directly to viewport center at every zoom level
 	for (float z : {1.0f, 4.0f, 10.0f, 24.0f}) {
 		cam.setZoom(z);
 		posf center = cam.worldToScreen(cam.target);
@@ -285,7 +430,6 @@ static void test_camera_projection_and_culling() {
 		assert(std::fabs(center.y - 20.0f) < 0.001f);
 	}
 
-	// Exact round-trip world <-> screen for both TTY (2.0) and pixel/GPU (1.0) aspects
 	for (float aspect : {2.0f, 1.0f}) {
 		cam.cellAspect = aspect;
 		cam.setZoom(6.0f);
@@ -296,7 +440,6 @@ static void test_camera_projection_and_culling() {
 		assert(std::fabs(back.y - sample.y) < 0.001f);
 	}
 
-	// Zoom clamping
 	cam.cellAspect = 2.0f;
 	cam.setZoom(100.0f);
 	assert(cam.zoom == cam.maxZoom);
@@ -305,21 +448,18 @@ static void test_camera_projection_and_culling() {
 	assert(cam.zoom == cam.minZoom);
 	assert(!cam.zoomBy(-1.0f));
 
-	// Screen-space panning moves projected target in the expected screen direction
 	cam.setZoom(8.0f);
 	cam.centerOn(posf{50.0f, 50.0f});
 	posf before = cam.worldToScreen(posf{50.0f, 50.0f});
-	cam.panScreenSteps(1, 0); // pan right -> world (50,50) moves left on screen
+	cam.panScreenSteps(1, 0);
 	posf afterRight = cam.worldToScreen(posf{50.0f, 50.0f});
 	assert(afterRight.x < before.x);
 	assert(std::fabs(afterRight.y - before.y) < 0.001f);
 
-	// Map clamping
 	cam.centerOn(posf{-50.0f, 200.0f});
 	cam.clampToMap({0, 0, 100, 100});
 	assert(cam.target.x == 0.0f && cam.target.y == 100.0f);
 
-	// Visible tile bounds cull tightly when zoomed in, while keeping center tile in bounds
 	cam.setZoom(10.0f);
 	cam.centerOn(sizei{50, 50, 1, 1});
 	sizei visible = cam.visibleTileBounds({0, 0, 100, 100}, 3);
@@ -328,22 +468,31 @@ static void test_camera_projection_and_culling() {
 	assert(visible.area() > 0);
 }
 
-static void test_display_and_targets_smoke() {
+static void test_display_overlays_and_warnings_smoke() {
 	logFile = nullptr;
 	gfx::initColorMapper();
 	mainAtlas.blank({256, 256});
+	initPlaceholderSprites();
 
 	immediateTarget = new adv_target();
 	mainTarget = new buffer_target(immediateTarget->getSize());
 	activeTarget = mainTarget;
 
 	game.init({0, 0, 20, 20});
+	// Place one unserviced building to exercise warning icon rendering
+	game.place({15, 15, 1, 1}, &tall_building_plop);
+	simulation.runFullUpdate();
+
 	placementMode = true;
 	statsMode = true;
 	infoMode = true;
 
-	display();
-	// Simulate terminal resize
+	for (uint8_t v = 0; v < static_cast<uint8_t>(OverlayView::Count); v++) {
+		overlayView = static_cast<OverlayView>(v);
+		graphicsUpdate = true;
+		display();
+	}
+
 	adv::width = 100;
 	adv::height = 50;
 	display();
@@ -365,9 +514,12 @@ int main() {
 	RUN_TEST(test_tile_partial_bitfields);
 	RUN_TEST(test_pixel_image_and_sprites);
 	RUN_TEST(test_place_destroy_and_stale);
-	RUN_TEST(test_water_pipes_and_network_balancing);
+	RUN_TEST(test_sim_clock_and_speeds);
+	RUN_TEST(test_power_water_dependency_and_fcfs);
+	RUN_TEST(test_pylon_radius_transmission);
+	RUN_TEST(test_road_connectivity_and_service_fields);
 	RUN_TEST(test_camera_projection_and_culling);
-	RUN_TEST(test_display_and_targets_smoke);
+	RUN_TEST(test_display_overlays_and_warnings_smoke);
 	printf("All %d unit tests passed!\n", testsPassed);
 	return 0;
 }

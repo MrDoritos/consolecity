@@ -255,6 +255,141 @@ void sprite::draw(sizei screen, sizei atlasXYWH, draw_target *target, bool hflip
 	}
 }
 
+void procedural_sprite::initDiamond(pixel fill, pixel border) {
+	int w = dimensions.x;
+	int h = dimensions.y;
+	canvas.blank({w, h});
+	if (!canvas.textureData || w <= 0 || h <= 0)
+		return;
+
+	float cx = (w - 1) * 0.5f;
+	float cy = (h - 1) * 0.5f;
+	float rx = w * 0.5f;
+	float ry = h * 0.5f;
+
+	for (int y = 0; y < h; y++) {
+		for (int x = 0; x < w; x++) {
+			float d = std::fabs(x - cx) / rx + std::fabs(y - cy) / ry;
+			if (d <= 1.0f) {
+				pixel p = (d > 0.85f) ? border : fill;
+				int off = (y * w + x) * 4;
+				canvas.textureData[off + 0] = p.r;
+				canvas.textureData[off + 1] = p.g;
+				canvas.textureData[off + 2] = p.b;
+				canvas.textureData[off + 3] = p.a;
+			}
+		}
+	}
+	canvas.compose();
+}
+
+void procedural_sprite::initPowerPlantPlaceholder() {
+	int w = dimensions.x;
+	int h = dimensions.y;
+	canvas.blank({w, h});
+	if (!canvas.textureData || w <= 0 || h <= 0)
+		return;
+
+	auto putPx = [&](int x, int y, pixel p) {
+		if (x < 0 || x >= w || y < 0 || y >= h)
+			return;
+		int off = (y * w + x) * 4;
+		canvas.textureData[off + 0] = p.r;
+		canvas.textureData[off + 1] = p.g;
+		canvas.textureData[off + 2] = p.b;
+		canvas.textureData[off + 3] = p.a;
+	};
+
+	// True 2x3 isometric canvas (32x48):
+	// Ground 2x2 diamond occupies the bottom 2x2 square (y in [h-w, h-1])
+	// so front-left and front-right edges align pixel-for-pixel with neighboring tiles.
+	float cx = (w - 1) * 0.5f;
+	float baseCy = (h - 1) - (w - 1) * 0.5f; // 31.5 for 32x48
+	float rx = (w - 1) * 0.5f;               // 15.5
+	float ry = (w - 1) * 0.5f;               // 15.5
+
+	// 1. Concrete foundation pad strictly inside the 2x2 ground diamond
+	for (int y = 0; y < h; y++) {
+		for (int x = 0; x < w; x++) {
+			float d = std::fabs(x - cx) / rx + std::fabs(y - baseCy) / ry;
+			if (d <= 1.0f) {
+				pixel pad = (d > 0.88f) ? pixel(58, 60, 68, 255) : pixel(88, 90, 100, 255);
+				putPx(x, y, pad);
+			}
+		}
+	}
+
+	// 2. Extruded isometric generator hall (inset slightly from pad edges)
+	float bRx = rx * 0.80f;
+	float bRy = ry * 0.80f;
+	int wallH = std::max(6, w * 3 / 8); // 12 px tall walls on 32x48
+
+	for (int x = 0; x < w; x++) {
+		float dx = std::fabs(x - cx);
+		if (dx > bRx)
+			continue;
+		float yFront = baseCy + bRy * (1.0f - dx / bRx);
+		int yBot = static_cast<int>(std::floor(yFront));
+		int yTop = yBot - wallH;
+		bool leftFace = (x <= cx);
+
+		for (int y = yTop; y <= yBot; y++) {
+			bool windowBand = (y == yTop + 4 || y == yTop + 5) && ((x % 4) != 0);
+			pixel wall;
+			if (leftFace) {
+				wall = windowBand ? pixel(220, 200, 90, 255) : pixel(150, 155, 170, 255);
+			} else {
+				wall = windowBand ? pixel(175, 145, 50, 255) : pixel(90, 95, 115, 255);
+			}
+			putPx(x, y, wall);
+		}
+	}
+
+	// 3. Isometric roof diamond shifted upward by wallH, with amber/yellow hazard border
+	float roofCy = baseCy - static_cast<float>(wallH);
+	for (int y = 0; y < h; y++) {
+		for (int x = 0; x < w; x++) {
+			float d = std::fabs(x - cx) / bRx + std::fabs(y - roofCy) / bRy;
+			if (d <= 1.0f) {
+				pixel roof = (d > 0.72f) ? pixel(245, 200, 30, 255) : pixel(115, 118, 130, 255);
+				putPx(x, y, roof);
+			}
+		}
+	}
+
+	// 4. Twin industrial smokestacks rising cleanly from the upper roof area
+	int stackW = std::max(3, w / 8);
+	int stackBaseY = static_cast<int>(std::floor(roofCy)) - 1;
+	int stackTopY = std::max(1, stackBaseY - (h / 3));
+	int stackXs[2] = {w * 30 / 100, w * 58 / 100};
+	for (int sx : stackXs) {
+		for (int y = stackTopY; y <= stackBaseY; y++) {
+			for (int dx = 0; dx < stackW; dx++) {
+				pixel stack;
+				if (y == stackTopY) {
+					stack = pixel(45, 45, 52, 255);
+				} else if (y >= stackTopY + 2 && y <= stackTopY + 4) {
+					stack = pixel(225, 55, 40, 255);
+				} else {
+					stack = (dx < stackW / 2) ? pixel(205, 205, 215, 255) : pixel(145, 145, 160, 255);
+				}
+				putPx(sx + dx, y, stack);
+			}
+		}
+	}
+
+	canvas.compose();
+}
+
+void initPlaceholderSprites() {
+	power_plant_sprite.initPowerPlantPlaceholder();
+	powered_tile_sprite.initDiamond(pixel(230, 190, 35, 255), pixel(255, 235, 110, 255));
+	unpowered_tile_sprite.initDiamond(pixel(55, 55, 65, 255), pixel(95, 95, 110, 255));
+	service_good_sprite.initDiamond(pixel(55, 185, 75, 255), pixel(110, 230, 120, 255));
+	service_mid_sprite.initDiamond(pixel(205, 175, 45, 255), pixel(240, 210, 95, 255));
+	service_bad_sprite.initDiamond(pixel(195, 55, 55, 255), pixel(235, 105, 95, 255));
+}
+
 void simple_connecting_sprite::draw_connections(sizei area, draw_target *target,
                                                 bool tl, bool tr, bool bl, bool br) {
 	base->draw(area, base->atlasSpriteArea, target);
@@ -299,7 +434,16 @@ sprite water_pipe_sprite(3, 1, 1, 1);
 sprite water_pipe_con_sprite(0, 3, 1, 1);
 
 sprite no_water_sprite(6, 0, 1, 1);
+sprite no_power_sprite(7, 0, 1, 1);
 sprite no_road_sprite(6, 1, 1, 1);
+
+sprite power_line_sprite(5, 4, 1, 2);
+procedural_sprite power_plant_sprite(2, 3);
+procedural_sprite powered_tile_sprite(1, 1);
+procedural_sprite unpowered_tile_sprite(1, 1);
+procedural_sprite service_good_sprite(1, 1);
+procedural_sprite service_mid_sprite(1, 1);
+procedural_sprite service_bad_sprite(1, 1);
 
 sprite tall_building_sprite(5, 0, 1, 3);
 sprite building1_sprite(2, 3, 1, 1);

@@ -1,6 +1,6 @@
 # ConsoleCity Architecture & Codebase Analysis
 
-Snapshot of the `consolecity` codebase on branch `dev` after Phase 1 stabilization & Phase 2 modularization.
+Snapshot of the `consolecity` codebase on branch `dev` after Phase 4 simulation & utility networks.
 
 ---
 
@@ -21,17 +21,21 @@ consolecity/
 │   │   ├── camera.cpp                # worldToScreen/screenToWorld, zoom-to-center, culling
 │   │   ├── target.h                  # draw_target, adv_target, buffer_target, retained_target
 │   │   ├── target.cpp                # Target blitting, allocation, retained target cache/pruning
-│   │   ├── sprite.h                  # pixel_image, atlas, atlas_fragment, sprite & overlays
-│   │   └── sprite.cpp                # Image composition, sprite drawing, global sprite instances
+│   │   ├── sprite.h                  # pixel_image, atlas, sprite, procedural_sprite placeholders
+│   │   └── sprite.cpp                # Image composition, placeholder generation, sprite instances
+│   ├── sim/
+│   │   ├── sim_clock.h/.cpp          # Real-time delta-time SimClock (pause, 1x/2x/4x, Y/M/D)
+│   │   ├── utility.h                 # Value-typed ResourcePort, ServiceEmitter, UtilityNode
+│   │   └── simulation.h/.cpp         # Simulation, CityStats, ServiceFieldGrid, network solvers
 │   ├── world/
-│   │   ├── tile_data.h               # EVENT/FLAG enums, tilePartial bitfields, network_summary
+│   │   ├── tile_data.h               # EVENT/FLAG enums, OverlayView, tilePartial bitfields
 │   │   ├── entities.h                # piece, tileComplete, tileEvent, registry, tile/plop hierarchy
 │   │   ├── entities.cpp              # Entity behaviors, O(1) registry, prototypes & selector
-│   │   ├── game.h                    # util loops, _game controller, balanceNetworks() template
-│   │   └── game.cpp                  # World init/place/destroy/events, iterative BFS walk_network()
+│   │   ├── game.h                    # util loops, _game controller
+│   │   └── game.cpp                  # World init/place/destroy/events, starter city layout
 │   └── ui/
 │       ├── display.h                 # Rendering & HUD entry points
-│       └── display.cpp               # displayTileMap, displayStats, displayInfo, displayDate, etc.
+│       └── display.cpp               # Multi-overlay displayTileMap, displayWarnings, HUD stats/info
 ├── tests/
 │   ├── unit_tests.cpp                # Headless unit tests (geometry, bitfields, lifecycle, networks)
 │   └── mocks/                        # Mock headers for advancedConsole.h, colorMapping*.h, stb_image.h
@@ -122,37 +126,38 @@ draw_target (dimension)
 ### 2.4 Entity Hierarchy & Registry (`src/world/entities.h/.cpp`)
 ```text
 tileEventHandler
-  └─► tileBase
+  └─► tileBase (id, typeId, name)
         ├─► tile (singleton: clone() returns this, free() is no-op)
         │     ├─► tileable (4-neighbor connecting sprite)
         │     │     └─► _water_pipe_tile (underground pipe overlay)
         │     ├─► _dirt_tile (water-view terrain renderer)
         │     └─► selector (blinking placement cursor & preview)
-        └─► plop (instanced: clone() allocates & registers new object)
+        └─► plop (instanced; embeds value-typed UtilityNode)
               ├─► plop_connecting (pool)
-              ├─► traffic_plop (road, street; connects across shared typeId)
-              └─► network_provider_plop (owns network_provider with water & power values)
+              └─► traffic_plop (road, street; connects across shared typeId)
 ```
 - **`instance_registry registry`**: Maintains `instances`, `placeable`, and an `std::unordered_map<int, tileBase *> instanceById` for $O(1)$ ID resolution.
 
-### 2.5 Simulation, Networks & Game Loop (`src/world/game.h/.cpp`, `src/main.cpp`)
-- **Frame Loop (`wmain()`)**:
-  1. `console::readKeyAsync()` handles quit, placement controls, camera/view toggles with unified `graphicsUpdate` dirty tracking.
-  2. `display()` renders map edges, world buffer, selector preview on `immediateTarget`, optional stats/RCI HUD, date, and optional debug info.
-  3. `adv::waitForReadyFrame()`, draws FPS/frametime banner, calls `adv::draw()`.
-  4. **Random ticks**: Fires `onRandomEvent` on 1% of map tiles (`100` random tiles per frame) and `water_pipe_tile.onUpdateEvent` if a pipe is present.
-  5. **Calendar clock**: Increments `microday` each frame; every 31 frames advances `day`; every 31 days advances `month`.
-  6. **Monthly schedule** (`microday == 0`):
-     - `day == 1`: Reserved for road connection pass.
-     - `day == 2`: R/C/I capacity & demand placeholder.
-     - `day == 3`: Calls `balanceNetworks(WATER, isWaterNetwork)` — ticks providers, clears/updates tile `hasWater()` flags, walks pipe components with iterative BFS, balances supply/demand, and marks `graphicsUpdate = true`.
+### 2.5 Simulation, Utility Networks & Game Loop (`src/sim/`, `src/main.cpp`)
+- **Value-Typed Utilities (`src/sim/utility.h`)**:
+  - `ResourcePort`: `productionMax`, `production`, `consumption`, `consumptionMin`, `storage`, `storageMax`, `available`, `sharesWithNetwork`.
+  - `UtilityNode`: Embedded directly in `plop` (no raw pointer heap ownership), holding per-utility `ResourcePort`s (`Power`, `Water`, `Gas`), conductivity/dependency flags (`conductsPower`, `requiresPowerForWater`, `requiresRoad`), `ServiceEmitter` radial sources, and live status flags (`powered`, `watered`, `roadConnected`).
+- **Ordered Simulation Pipeline (`Simulation::runFullUpdate()`)**:
+  1. `updateRoadConnectivity()`: Marks tiles within Manhattan distance 2 of roads/streets and evaluates building `roadConnected`.
+  2. `updatePowerNetworks()`: SimCity-style hybrid grid — iterative BFS over contiguous power-conducting plops plus radius-5 pylon-to-pylon transmission hops (`powerTransmitRadius`, with overhead link lines rendered in `Power` overlay) using **even distribution** and storage buffering.
+  3. `updateWaterNetworks()`: Iterative BFS over `UNDERGROUND_WATER_PIPE` components; pumps with `requiresPowerForWater` scale output by `powerRatio`; distributes **first-come-first-serve** sorted by distance from producers, updates `tilePartial::setWater()` coverage radius.
+  4. `updateServiceFields()`: Evaluates radial `Pollution`, `Crime`, `Health`, `Education`, and `LandValue` into `ServiceFieldGrid` and updates live `CityStats`.
+- **Overlays & Status Icons (`src/ui/display.cpp`)**:
+  - `OverlayView` (`u` key) cycles `Normal` → `Water` → `Power` → `Services` using procedural placeholder sprites (`power_plant_sprite`, powered/unpowered and service-heat diamonds).
+  - `displayWarnings()` renders pulsing `no_power_sprite` `(7, 0)`, `no_water_sprite` `(6, 0)`, and `no_road_sprite` `(6, 1)` icons above underserved buildings in `Normal` view.
+- **Frame Loop (`src/main.cpp`)**:
+  - Monotonic `std::chrono::steady_clock` delta time drives `simulation.update(dtSeconds)` (`SimClock`: `Space` pause, `-`/`=` speed `1x`/`2x`/`4x`, `k` skip month). Placing/destroying triggers an immediate `simulation.runFullUpdate()` for instant visual feedback.
 
 ---
 
 ## 3. Remaining Technical Debt & Next Focus Areas
 
-Phase 1 (critical bug fixes & UB removal) and Phase 2 (build system, `src/` modularization, $O(1)$ registry, headless unit tests) are complete. Remaining work tracked in [docs/PLAN.md](docs/PLAN.md):
+Phases 1–4 are complete. Remaining work tracked in [docs/PLAN.md](docs/PLAN.md):
 
-1. **Retained Mode Optimization (Phase 3)**: `plop`, `tileable`, and `_dirt_tile` still draw directly per frame when the world buffer redraws rather than sharing sprite-level caching; `centerDisplay()` math can be simplified further; `sprite::draw()` still retains an unused `atlasXYWH` parameter for backwards signature compatibility.
-2. **Real-Time Clock & Multi-Network Simulation (Phase 4)**: `microday` is still frame-counted rather than delta-time accumulated; only `WATER` is wired into `balanceNetworks()` (`POWER`, `ROAD`/`TRAFFIC`, and radius services from [City.txt](City.txt) remain to be implemented); warning icons (`no_water_sprite`, `no_road_sprite`) are not yet rendered above underserved plops.
-3. **Gameplay & UI (Phase 5)**: R/C/I zoning, growth/construction stages, treasury/budget, save/load serialization, and status bar / tool category UI remain to be implemented.
+1. **Gameplay Loop, Economy & Persistence (Phase 5)**: R/C/I zoning & building growth stages, city treasury/budget & upkeep (`UtilityNode::monthlyCost`), save/load serialization, and tool category / help UI.
+2. **Future Art & Multi-Backend Polish**: Replace procedural placeholder sprites (`power_plant_sprite` and overlay tiles) once dedicated `textures.png` art is ready; optional future `IRenderer`/OpenGL backend once gameplay loops mature.

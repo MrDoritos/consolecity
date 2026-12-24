@@ -159,6 +159,29 @@ struct sprite_overlay : sprite {
 	}
 };
 
+struct procedural_sprite : sprite {
+	procedural_sprite(int unitW, int unitH) {
+		atlasSpriteArea = {0, 0, unitW, unitH};
+		atlasPixelArea = {0, 0, unitW * 16, unitH * 16};
+		dimensions = {unitW * 16, unitH * 16};
+	}
+
+	pixel_image canvas;
+
+	cpix sampleComposed(float x, float y) override {
+		return canvas.sampleComposed(x, y);
+	}
+
+	pixel sampleImage(float x, float y) override {
+		return canvas.sampleImage(x, y);
+	}
+
+	void initDiamond(pixel fill, pixel border);
+	void initPowerPlantPlaceholder();
+};
+
+void initPlaceholderSprites();
+
 struct random_overlay : sprite_overlay {
 	random_overlay(sprite *base, sprite *overlay) : sprite_overlay(base) {
 		(void)overlay;
@@ -209,7 +232,16 @@ extern sprite water_pipe_sprite;
 extern sprite water_pipe_con_sprite;
 
 extern sprite no_water_sprite;
+extern sprite no_power_sprite;
 extern sprite no_road_sprite;
+
+extern sprite power_line_sprite;
+extern procedural_sprite power_plant_sprite;
+extern procedural_sprite powered_tile_sprite;
+extern procedural_sprite unpowered_tile_sprite;
+extern procedural_sprite service_good_sprite;
+extern procedural_sprite service_mid_sprite;
+extern procedural_sprite service_bad_sprite;
 
 extern sprite tall_building_sprite;
 extern sprite building1_sprite;

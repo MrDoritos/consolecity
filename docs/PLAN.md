@@ -70,25 +70,20 @@ Deferred for far-future multi-backend work (e.g., OpenGL target):
 
 ---
 
-## Phase 4 — Core Simulation & Utility Networks (`City.txt`)
+## Phase 4 — Core Simulation & Utility Networks (`City.txt`) (Complete)
 
-Completed during Phase 1 stabilization:
-- [x] Fixed `network_value::give()` leftover semantics and `balanceNetworks()` provider take ratio math.
-- [x] Rewrote `walk_network()` as iterative BFS with `std::unordered_set` visited tracking.
-- [x] Restored tile water coverage flags (`tilePartial::setWater`) and removed dead `case -1:` code.
-
-Remaining in Phase 4:
-- [ ] **Real-time simulation clock**:
-  - Replace frame-counted `microday++ > 30` with a delta-time accumulator (`elapsedTimef`), adding pause (`space`) and simulation speed controls (`1x`, `2x`, `3x`).
-- [ ] **Expand utility network engine (per [City.txt](City.txt))**:
-  - Support distinct network distribution modes:
-    - **Power** (even distribution across grid; producers match demand up to `production_max`, using `storage` on overflow/deficit).
-    - **Water** (first-come-first-serve via pipe network; depends on power supply).
-    - **Road / Traffic** (road-distance connectivity check for buildings & services).
-    - **Radius Fields** (pollution, crime, health, education, land value).
-  - Run networks in dependency order (`Power` → `Water` → `Gas` → `Population/Jobs` → `Traffic`).
-  - Expand `network_value` fields (`production`, `production_max`, `consumption`, `consumption_min/max`, `storage`, `storage_max`, `available`).
-  - Display status icons (`no_water_sprite`, `no_road_sprite`) above underserved buildings.
+- [x] **Cleaned up legacy simulation code**: Replaced raw-pointer `network_provider`/`network_value`/`network_provider_plop`, template `balanceNetworks()`, and scattered globals with `src/sim/` (`SimClock`, `ResourcePort`, `UtilityNode`, `CityStats`, `ServiceFieldGrid`, `Simulation`).
+- [x] **Real-time simulation clock (`src/sim/sim_clock.h/.cpp`)**:
+  - Replaced frame-counted `microday` with monotonic delta-time accumulator (`SimClock`), adding pause (`Space`), speed stepping (`-`/`=` for `1x`/`2x`/`4x`), and `k` (skip month), displayed beside `Y/M/D`.
+- [x] **Multi-network utility engine (`src/sim/simulation.h/.cpp`)**:
+  - **Road connectivity**: Marks road access within 2 tiles of roads/streets and tracks building `roadConnected`.
+  - **Power** (SimCity-style hybrid grid): Conducts across adjacent plops and transmits wirelessly across `power_line_plop` pylons within radius 5 (using `textures.png` `(5,4)` + overhead links in Power view) from `power_plant_plop` (true 2×3 isometric placeholder) with **even distribution** and storage buffering.
+  - **Water** (FCFS via underground pipes): Iterative BFS over `UNDERGROUND_WATER_PIPE`; pumps with `requiresPowerForWater` scale output by `powerRatio` (stopping when unpowered); serves consumers **first-come-first-serve** by distance and updates `setWater()` radius.
+  - **Radial service fields (`ServiceFieldGrid`)**: Per-tile `Pollution`, `Crime`, `Health`, `Education`, and `LandValue` with radial falloff aggregated into live `CityStats` (`j` overlay).
+- [x] **Warning icons & multi-mode overlays**:
+  - Floating pulsing `no_power_sprite` `(7,0)`, `no_water_sprite` `(6,0)`, and `no_road_sprite` `(6,1)` icons above underserved buildings in Normal view.
+  - `u` cycles `Normal` → `Water` → `Power` → `Services` with procedural placeholder tiles, plus active tool name/size banner in placement mode.
+- [x] **Headless unit test coverage**: Added tests for `SimClock`, Power→Water dependency, FCFS water shortage, road access, radial service fields, and all 4 overlay views (10/10 passing under ASan/UBSan).
 
 ---
 

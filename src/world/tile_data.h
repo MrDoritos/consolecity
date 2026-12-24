@@ -2,8 +2,6 @@
 
 #include <cstdint>
 
-using net_t = float;
-
 #define ZONING_NONE 0
 #define ZONING_RESIDENTIAL 1
 #define ZONING_COMMERCIAL 2
@@ -13,10 +11,6 @@ using net_t = float;
 #define EAST 2
 #define SOUTH 4
 #define WEST 8
-#define NORTH_F x, y - 1
-#define EAST_F x + 1, y
-#define WEST_F x - 1, y
-#define SOUTH_F x, y + 1
 
 #define UNDERGROUND_WATER_PIPE 1
 #define UNDERGROUND_SUBWAY 2
@@ -25,23 +19,37 @@ enum EVENT {
 	PLACE = 1,
 	DESTROY = 2,
 	UPDATE = 4,
-	RANDOM = 8,
-	NETWORK = 16
+	RANDOM = 8
 };
 
 enum FLAG {
 	FORCE = 1,
-	TICK = 2,
-	WATER = 4,
-	POWER = 8,
-	POLLUTION = 16,
-	CRIME = 32,
-	HEALTH = 64,
-	EDUCATION = 128,
-	TRAFFIC = 256,
-	WEALTH = 512,
-	SILENT = 1024
+	SILENT = 2
 };
+
+enum class OverlayView : uint8_t {
+	Normal = 0,
+	Water = 1,
+	Power = 2,
+	Services = 3,
+	Count = 4
+};
+
+inline const char *overlayViewName(OverlayView view) {
+	switch (view) {
+		case OverlayView::Normal:
+			return "NORMAL";
+		case OverlayView::Water:
+			return "WATER";
+		case OverlayView::Power:
+			return "POWER";
+		case OverlayView::Services:
+			return "SERVICES";
+		case OverlayView::Count:
+			break;
+	}
+	return "NORMAL";
+}
 
 /*
 Per-tile state stored within the game engine tile map.
@@ -53,7 +61,7 @@ octet 1:
   bit  0   : power
   bit  1   : water
   bits 2-3 : facing
-  bit  4   : road
+  bit  4   : road access
 octet 2:
   bits 0-1 : water pipe connection
 octet 3:
@@ -66,7 +74,7 @@ octet 4:
 octet 5:
   bits 0-7 : inhabitants / jobs
 plopId:
-  separate 32-bit registry ID (no longer overlapping data.a[4..7])
+  separate 32-bit registry ID (does not overlap data.a[4..7])
 */
 struct tilePartial {
 	tilePartial() : id(0), plopId(0) {
@@ -182,11 +190,4 @@ struct tilePartial {
 	void setRoad(bool state) {
 		setBoolean(state, 4, 1);
 	}
-};
-
-struct network_summary {
-	net_t supply = 0;
-	net_t demand = 0;
-	net_t used = 0;
-	int networks = 0;
 };
