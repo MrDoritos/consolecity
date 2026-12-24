@@ -300,9 +300,14 @@ void displayDate() {
 			                       ? "Water Pipe"
 			                       : (tileSelector.selected.parent ? tileSelector.selected.parent->name : "None");
 		sizei s = tileSelector.selected.size;
-		char toolBuf[100];
-		snprintf(toolBuf, sizeof(toolBuf), "Place: %s (%ix%i) [1/2:tool z:place x:clear]",
-		         toolName, s.width, s.height);
+		char toolBuf[120];
+		if (tileSelector.canResize()) {
+			snprintf(toolBuf, sizeof(toolBuf), "Place: %s (%ix%i) [1/2:tool WASD:resize z:place x:clear]",
+			         toolName, s.width, s.height);
+		} else {
+			snprintf(toolBuf, sizeof(toolBuf), "Place: %s (%ix%i) [1/2:tool z:place x:clear]",
+			         toolName, s.width, s.height);
+		}
 		adv::write(0, adv::height - 1, toolBuf);
 	}
 }

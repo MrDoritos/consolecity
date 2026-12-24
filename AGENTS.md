@@ -115,7 +115,7 @@ ctest --test-dir build/cmake --output-on-failure
    - Camera: `,` (zoom in), `.` (zoom out), `/` (reset zoom to 4), `c` (recenter on selector).
    - Simulation: `Space` (pause/resume), `-` (slower / pause), `=` or `+` (faster up to `4x`), `k` (skip month).
    - Modes: `i` (placement mode), `u` (cycle overlays: Normal → Water → Power → Services), `o` (debug info overlay), `j` (stats/RCI bars), `l` (plops only), `0` (re-init map), `q`/`ESC` (quit).
-   - Placement mode (`i`): `w`/`a`/`s`/`d` move selector (clamped to map), `W`/`A`/`S`/`D` resize selection, `1`/`2` cycle placeables, `z` place (pipes in Water overlay), `x` destroy.
+   - Placement mode (`i`): `w`/`a`/`s`/`d` move selector (clamped to map), `W`/`A`/`S`/`D` resize bulk-resizable tools (terrain, water, pools, future zones — fixed for pipes, utilities, roads, and buildings), `1`/`2` cycle placeables, `z` place (pipes in Water overlay), `x` destroy.
 
 ---
 

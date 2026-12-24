@@ -164,6 +164,10 @@ void _game::place(tileEvent e) {
 	if (e.parent == nullptr)
 		return;
 
+	if (!e.parent->isResizable()) {
+		e.size = e.size.start().with(e.parent->getDefaultSize());
+	}
+
 	destroy(e);
 
 	e.plop_instance = nullptr;

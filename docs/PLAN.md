@@ -101,3 +101,4 @@ Deferred for far-future multi-backend work (e.g., OpenGL target):
   - Bottom status bar showing active tool name, footprint size, cost, treasury, population, date, and simulation speed.
   - Toggleable help overlay (`h` / `?`) listing all keybindings.
   - Tool categories (Terrain, Roads, Water, Power, Zones, Civics, Bulldoze) instead of a flat linear `1`/`2` cycle.
+  - Keyboard drag-and-drop line placement for linear infrastructure (roads, power lines, water pipes).

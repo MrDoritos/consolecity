@@ -119,12 +119,16 @@ std::set<piece> tileSelection::fitSelection(sizei size, tileBase *p) {
 	sizei rule = p->getDefaultSize();
 	if (rule.width <= 0) rule.width = 1;
 	if (rule.height <= 0) rule.height = 1;
-	for (int x = 0; x < size.width; x++) {
-		for (int y = 0; y < size.height; y++) {
+
+	if (!p->isResizable()) {
+		selection.insert(getPiece(p, size.start()));
+		return selection;
+	}
+
+	for (int x = 0; x + rule.width <= size.width; x += rule.width) {
+		for (int y = 0; y + rule.height <= size.height; y += rule.height) {
 			posi pos = posi(x, y).add(size.start());
-			if (x % rule.width == 0 && y % rule.height == 0) {
-				selection.insert(getPiece(p, pos));
-			}
+			selection.insert(getPiece(p, pos));
 		}
 	}
 	return selection;
@@ -239,6 +243,7 @@ bool tileBase::stale(tileEvent e) {
 
 tile::tile(sprite tex, bool add, const char *tileName) : tex(tex) {
 	name = tileName;
+	resizable = add; // Terrain tiles (grass, sand, water) allow bulk area placement
 	registry.addInstance(this);
 	if (add)
 		registry.addPlaceable(this);
@@ -314,9 +319,13 @@ void tileable::render(tileEvent e) {
 }
 
 plop::plop(sprite *tex, int plop_width, int plop_height, bool placeable,
-           const char *plopName, UtilityNode node)
-	: size(0, 0, plop_width, plop_height), tex(tex), utility(std::move(node)) {
+           const char *plopName, UtilityNode node, bool allowResize)
+	: defaultSize(0, 0, plop_width, plop_height),
+	  size(0, 0, plop_width, plop_height),
+	  tex(tex),
+	  utility(std::move(node)) {
 	name = plopName;
+	resizable = allowResize;
 	registry.addInstance(this);
 	if (placeable)
 		registry.addPlaceable(this);
@@ -324,7 +333,7 @@ plop::plop(sprite *tex, int plop_width, int plop_height, bool placeable,
 }
 
 plop::plop()
-	: initial_id(0), size(0, 0, 1, 1), tex(nullptr), utility() {}
+	: initial_id(0), defaultSize(0, 0, 1, 1), size(0, 0, 1, 1), tex(nullptr), utility() {}
 
 plop::~plop() {
 	registry.removeInstance(this);
@@ -427,6 +436,26 @@ void selector::reset() {
 		set(0);
 }
 
+bool selector::canResize() const {
+	// Underground pipes are placed individually; only terrain, pools, and future zones allow bulk resize
+	if (overlayView == OverlayView::Water)
+		return false;
+	return selected.parent != nullptr && selected.parent->isResizable();
+}
+
+sizei selector::activeToolDefaultSize() const {
+	if (overlayView == OverlayView::Water)
+		return sizei(0, 0, 1, 1);
+	if (selected.parent != nullptr)
+		return selected.parent->getDefaultSize();
+	return sizei(0, 0, 1, 1);
+}
+
+void selector::syncSizeToTool() {
+	sizei def = activeToolDefaultSize();
+	setArea(sizei{selected.size.start(), def.width, def.height});
+}
+
 void selector::set(int i) {
 	int count = registry.getPlaceableCount();
 	if (count <= 0)
@@ -450,7 +479,7 @@ void selector::set(int i) {
 
 	selected.parent = proto->clone();
 	selected.plop_instance = selected.parent->getPlop();
-	setLength(selected.parent->getSize(selected));
+	setLength(activeToolDefaultSize());
 }
 
 void selector::setLength(sizei p) {
@@ -460,11 +489,31 @@ void selector::setLength(sizei p) {
 }
 
 void selector::setArea(sizei p) {
-	if (p.width < 1) p.width = 1;
-	if (p.height < 1) p.height = 1;
+	sizei def = activeToolDefaultSize();
+	if (!canResize()) {
+		p.width = def.width;
+		p.height = def.height;
+	} else {
+		if (p.width < def.width) p.width = def.width;
+		if (p.height < def.height) p.height = def.height;
+	}
+
+	sizei map = game.getMapSize();
+	if (map.width > 0 && map.height > 0) {
+		int maxW = std::max(1, map.width);
+		int maxH = std::max(1, map.height);
+		p.width = std::clamp(p.width, 1, maxW);
+		p.height = std::clamp(p.height, 1, maxH);
+		p.x = std::clamp(p.x, 0, std::max(0, map.width - p.width));
+		p.y = std::clamp(p.y, 0, std::max(0, map.height - p.height));
+	}
+
 	selected.size = p;
 	if (selected.parent) {
-		selected.parent->setSize(selected);
+		if (selected.plop_instance) {
+			// Keep preview plop anchored to its immutable defaultSize (never stretch a fixed plop!)
+			selected.plop_instance->size = selected.size.start().with(selected.plop_instance->defaultSize);
+		}
 		selected.parent->copyState(selected.partial);
 	}
 	graphicsUpdate = true;
@@ -481,22 +530,28 @@ void selector::render(draw_target *target) {
 	draw_target *prevTarget = activeTarget;
 	activeTarget = target;
 
-	sizei area = getRenderArea(selected);
-
 	if (ticks++ % 20 > 9) {
-		selector_sprite.draw(area, target);
 		game.tileAreaLoop(selected.size, [&](posi p) {
 			selector_sprite.draw(getRenderArea(getEvent(p.with(1, 1))), target);
 		});
 	}
 
 	if (overlayView == OverlayView::Water) {
-		game.tileAreaLoop(selected.size, [&](posi p) {
+		posi p = selected.size.start();
+		if (game.isInBounds(p)) {
 			water_pipe_sprite.draw(getRenderArea(getEvent(p.with(1, 1))), target);
-		});
+		}
 	} else {
 		std::set<piece> selection = tileSelection::fitSelection(selected.size, selected.parent);
-		for (const piece &p : selection) {
+		// Render pieces back-to-front (x descending, y ascending) so bulk previews layer cleanly
+		std::vector<piece> ordered(selection.begin(), selection.end());
+		std::sort(ordered.begin(), ordered.end(), [](const piece &a, const piece &b) {
+			if (a.size.x != b.size.x)
+				return a.size.x > b.size.x;
+			return a.size.y < b.size.y;
+		});
+
+		for (const piece &p : ordered) {
 			if (selected.plop_instance) {
 				sizei savedSize = selected.plop_instance->size;
 				selected.plop_instance->size = p.size;
@@ -538,7 +593,7 @@ plop water_pump_large_plop(&large_water_pump_sprite, 2, 1, true, "Large Water Pu
 
 traffic_plop road_plop(&road_con_tex_sprite, 1, 1, 1, true, "Road", makeRoadNode());
 traffic_plop street_plop(&street_con_tex_sprite, 1, 1, 1, true, "Street", makeRoadNode());
-plop_connecting pool_plop(&pool_con_tex_sprite, true, "Pool", makePoolNode());
+plop_connecting pool_plop(&pool_con_tex_sprite, true, "Pool", makePoolNode(), true);
 
 plop tall_building_plop(&tall_building_sprite, 1, 1, true, "Tall Building", makeBuildingNode(800.0f, 400.0f, 0.08f));
 plop building1_plop(&building1_sprite, 1, 1, true, "Small Building", makeBuildingNode(400.0f, 200.0f, 0.05f));

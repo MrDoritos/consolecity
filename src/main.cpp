@@ -125,26 +125,34 @@ int wmain() {
 					moveSelectorClamped(area.west());
 					break;
 				case 'W':
-					if (area.height > 1)
+					if (tileSelector.canResize() && area.height > 1)
 						tileSelector.setArea(area.add(sizei(0, 0, 0, -1)));
+					else
+						handledPlacementKey = false;
 					break;
 				case 'S':
-					if (area.y + area.height < tileMapHeight)
+					if (tileSelector.canResize() && area.y + area.height < tileMapHeight)
 						tileSelector.setArea(area.add(sizei(0, 0, 0, 1)));
+					else
+						handledPlacementKey = false;
 					break;
 				case 'D':
-					if (area.x + area.width < tileMapWidth)
+					if (tileSelector.canResize() && area.x + area.width < tileMapWidth)
 						tileSelector.setArea(area.add(sizei(0, 0, 1, 0)));
+					else
+						handledPlacementKey = false;
 					break;
 				case 'A':
-					if (area.width > 1)
+					if (tileSelector.canResize() && area.width > 1)
 						tileSelector.setArea(area.add(sizei(0, 0, -1, 0)));
+					else
+						handledPlacementKey = false;
 					break;
 				case 'z':
 					if (overlayView == OverlayView::Water) {
-						game.tileAreaLoop(tileSelector.selected.size, [&](posi p) {
+						posi p = tileSelector.selected.size.start();
+						if (game.isInBounds(p))
 							water_pipe_tile.onPlaceEvent(getComplete(p));
-						});
 					} else {
 						game.place(tileSelector.selected.size, tileSelector.selected.parent);
 					}
@@ -152,9 +160,9 @@ int wmain() {
 					break;
 				case 'x':
 					if (overlayView == OverlayView::Water) {
-						game.tileAreaLoop(tileSelector.selected.size, [&](posi p) {
+						posi p = tileSelector.selected.size.start();
+						if (game.isInBounds(p))
 							water_pipe_tile.onDestroyEvent(getComplete(p));
-						});
 					} else {
 						game.destroy(tileSelector.selected.size);
 					}
@@ -243,6 +251,7 @@ int wmain() {
 				uint8_t nextView = (static_cast<uint8_t>(overlayView) + 1) %
 				                   static_cast<uint8_t>(OverlayView::Count);
 				overlayView = static_cast<OverlayView>(nextView);
+				tileSelector.syncSizeToTool();
 				break;
 			}
 			case 'i':

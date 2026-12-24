@@ -225,6 +225,72 @@ static void test_place_destroy_and_stale() {
 	game.shutdown();
 }
 
+static void test_bulk_resize_policy() {
+	logFile = nullptr;
+	game.init({0, 0, 20, 20});
+	overlayView = OverlayView::Normal;
+
+	// Verify resizable vs fixed-size tool policy
+	assert(grass_tile.isResizable());
+	assert(sand_tile.isResizable());
+	assert(water_tile.isResizable());
+	assert(pool_plop.isResizable());
+
+	assert(!power_plant_plop.isResizable());
+	assert(!power_line_plop.isResizable());
+	assert(!water_tower_plop.isResizable());
+	assert(!water_well_plop.isResizable());
+	assert(!water_pump_large_plop.isResizable());
+	assert(!road_plop.isResizable());
+	assert(!street_plop.isResizable());
+	assert(!tall_building_plop.isResizable());
+	assert(!building3_plop.isResizable());
+
+	auto findPlaceableIndex = [](tileBase *proto) -> int {
+		for (int i = 0; i < registry.getPlaceableCount(); i++) {
+			if (registry.getPlaceable(i) == proto)
+				return i;
+		}
+		return -1;
+	};
+
+	// Power plant (2x2 fixed) cannot be stretched to 6x5 and never mutates defaultSize
+	int ppIdx = findPlaceableIndex(&power_plant_plop);
+	assert(ppIdx >= 0);
+	tileSelector.set(ppIdx);
+	assert(!tileSelector.canResize());
+	assert(tileSelector.selected.size.width == 2 && tileSelector.selected.size.height == 2);
+	tileSelector.setArea({5, 5, 6, 5});
+	assert(tileSelector.selected.size == sizei(5, 5, 2, 2));
+	assert(tileSelector.selected.parent->getDefaultSize() == sizei(0, 0, 2, 2));
+	assert(tileSelection::fitSelection({5, 5, 6, 5}, tileSelector.selected.parent).size() == 1);
+
+	// Pool (1x1 resizable) allows bulk resizing and places cleanly across the area
+	int poolIdx = findPlaceableIndex(&pool_plop);
+	assert(poolIdx >= 0);
+	tileSelector.set(poolIdx);
+	assert(tileSelector.canResize());
+	tileSelector.setArea({10, 10, 3, 2});
+	assert(tileSelector.selected.size == sizei(10, 10, 3, 2));
+	assert(tileSelection::fitSelection(tileSelector.selected.size, tileSelector.selected.parent).size() == 6);
+
+	// Water overlay locks selector to 1x1 non-resizable pipes
+	overlayView = OverlayView::Water;
+	tileSelector.syncSizeToTool();
+	assert(!tileSelector.canResize());
+	assert(tileSelector.selected.size == sizei(10, 10, 1, 1));
+	tileSelector.setArea({10, 10, 4, 4});
+	assert(tileSelector.selected.size == sizei(10, 10, 1, 1));
+
+	// Returning to Normal restores active tool's default size cleanly
+	overlayView = OverlayView::Normal;
+	tileSelector.set(ppIdx);
+	tileSelector.syncSizeToTool();
+	assert(tileSelector.selected.size.width == 2 && tileSelector.selected.size.height == 2);
+
+	game.shutdown();
+}
+
 static void test_sim_clock_and_speeds() {
 	SimClock clk;
 	assert(clk.year == 1 && clk.month == 1 && clk.day == 1);
@@ -514,6 +580,7 @@ int main() {
 	RUN_TEST(test_tile_partial_bitfields);
 	RUN_TEST(test_pixel_image_and_sprites);
 	RUN_TEST(test_place_destroy_and_stale);
+	RUN_TEST(test_bulk_resize_policy);
 	RUN_TEST(test_sim_clock_and_speeds);
 	RUN_TEST(test_power_water_dependency_and_fcfs);
 	RUN_TEST(test_pylon_radius_transmission);

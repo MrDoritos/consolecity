@@ -158,6 +158,7 @@ struct tileBase : public tileEventHandler {
 	int id = 0;
 	int typeId = 0;
 	const char *name = "Tile";
+	bool resizable = false;
 
 	virtual void render(tileEvent e) = 0;
 
@@ -170,6 +171,9 @@ struct tileBase : public tileEventHandler {
 	}
 	virtual sizei getDefaultSize() {
 		return sizei(0, 0, 1, 1);
+	}
+	virtual bool isResizable() const {
+		return resizable;
 	}
 	virtual void setSize(tileEvent e) { (void)e; }
 	virtual tilePartial getDefaultState() {
@@ -242,12 +246,12 @@ struct tileable : public tile {
 
 struct plop : public tileBase {
 	plop(sprite *tex, int plop_width = 1, int plop_height = 1, bool placeable = true,
-	     const char *plopName = "Building", UtilityNode node = {});
+	     const char *plopName = "Building", UtilityNode node = {}, bool allowResize = false);
 	plop();
 	~plop() override;
 
 	sizei getRenderArea(tileEvent e) override;
-	sizei getDefaultSize() override { return size; }
+	sizei getDefaultSize() override { return defaultSize; }
 	void render(tileEvent e) override;
 	tilePartial getDefaultState() override;
 
@@ -264,7 +268,7 @@ struct plop : public tileBase {
 	plop *getPlop() override { return this; }
 	sizei getSize(tileEvent e) override {
 		(void)e;
-		return size;
+		return defaultSize;
 	}
 	bool isSingleton() override { return false; }
 
@@ -286,6 +290,7 @@ struct plop : public tileBase {
 	void onPlaceEvent(tileEvent e) override;
 
 	int initial_id = 0;
+	sizei defaultSize;
 	sizei size;
 	sprite *tex = nullptr;
 	UtilityNode utility;
@@ -293,8 +298,8 @@ struct plop : public tileBase {
 
 struct plop_connecting : public plop {
 	explicit plop_connecting(simple_connecting_sprite *tex, bool placeable = true,
-	                         const char *plopName = "Connecting", UtilityNode node = {})
-		: plop(tex, 1, 1, placeable, plopName, std::move(node)) {}
+	                         const char *plopName = "Connecting", UtilityNode node = {}, bool allowResize = false)
+		: plop(tex, 1, 1, placeable, plopName, std::move(node), allowResize) {}
 
 	tileBase *clone() override {
 		return plop::clone<plop_connecting>(this);
@@ -329,6 +334,9 @@ struct selector : public tile {
 
 	void reset();
 	void set(int i);
+	bool canResize() const;
+	sizei activeToolDefaultSize() const;
+	void syncSizeToTool();
 	void setLength(sizei p);
 	void setSize(tileEvent e) override { setArea(e.size); }
 	void setArea(sizei p);
