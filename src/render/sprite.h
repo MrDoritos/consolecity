@@ -1,0 +1,223 @@
+#pragma once
+
+#include <algorithm>
+#include <cstring>
+
+#include "render/target.h"
+
+struct sample_source;
+struct image;
+struct pixel_image;
+struct atlas;
+struct atlas_fragment;
+struct sprite;
+struct sprite_overlay;
+struct random_overlay;
+struct simple_connecting_sprite;
+
+/*
+From 0-1 of a sample
+*/
+struct sample_source {
+	virtual ~sample_source() = default;
+	virtual pixel sampleImage(float x, float y) {
+		(void)x;
+		(void)y;
+		return pixel(0, 0, 0);
+	}
+	virtual cpix sampleComposed(float x, float y) {
+		(void)x;
+		(void)y;
+		return empty_cpix();
+	}
+};
+
+/*
+Add pixel dimensions to a sample
+*/
+struct image : sample_source, dimension {
+	posi dimensions;
+	int getWidth() override { return dimensions.x; }
+	int getHeight() override { return dimensions.y; }
+};
+
+/*
+Load image with pixel dimensions
+*/
+struct pixel_image : image {
+	bool stbi = false;
+	ubyte *textureData;
+	cpix *composedData;
+	int bpp;
+
+	pixel_image();
+	~pixel_image() override;
+
+	pixel_image(const pixel_image &) = delete;
+	pixel_image &operator=(const pixel_image &) = delete;
+
+	void free_image_data();
+	void free_composed_data();
+
+	cpix sampleComposed(float x, float y) override;
+	pixel sampleImage(float x, float y) override;
+
+	void compose();
+	void load(const char *path);
+	void blank(posi dim);
+	void overlay(sample_source *src);
+};
+
+/*
+Factory for atlas_fragments
+*/
+struct atlas : pixel_image {
+	int spriteSize;
+	explicit atlas(int spriteSize) : spriteSize(spriteSize) {}
+	atlas_fragment fragment(sizei sprite_units);
+};
+
+/*
+Image with pixel dimensions and reference to atlas
+*/
+struct atlas_fragment : image {
+	atlas *sourceAtlas = nullptr;
+	sizei atlasPixelArea;
+	sizei atlasSpriteArea;
+
+	posf mapToAtlas(posf p) const {
+		posf r;
+		r.x = atlasPixelArea.x + p.x * atlasPixelArea.width;
+		r.y = atlasPixelArea.y + p.y * atlasPixelArea.height;
+		int aw = sourceAtlas ? sourceAtlas->getWidth() : 1;
+		int ah = sourceAtlas ? sourceAtlas->getHeight() : 1;
+		if (aw <= 0) aw = 1;
+		if (ah <= 0) ah = 1;
+		r.x /= aw;
+		r.y /= ah;
+		return r;
+	}
+
+	pixel sampleImage(float x, float y) override {
+		if (!sourceAtlas)
+			return pixel(0, 0, 0, 0);
+		posf atl = mapToAtlas(posf(x, y));
+		return sourceAtlas->sampleImage(atl.x, atl.y);
+	}
+
+	cpix sampleComposed(float x, float y) override {
+		if (!sourceAtlas)
+			return empty_cpix();
+		posf atl = mapToAtlas(posf(x, y));
+		return sourceAtlas->sampleComposed(atl.x, atl.y);
+	}
+};
+
+atlas &getMainAtlas();
+extern atlas &mainAtlas;
+extern draw_target *mainTarget;
+extern draw_target *immediateTarget;
+extern draw_target *activeTarget;
+
+struct sprite : atlas_fragment {
+	sprite() = default;
+	sprite(int x, int y);
+	sprite(int x, int y, int w, int h);
+
+	virtual void setAtlas(sizei area);
+
+	/*
+	Send start screen coordinates, screen width and height per sprite unit
+	*/
+	virtual void draw(sizei screen, sizei atlasXYWH, draw_target *target, bool hflip = false, bool vflip = false);
+
+	void draw(sizei area, draw_target *target, bool hflip = false, bool vflip = false) {
+		draw(area, atlasSpriteArea, target, hflip, vflip);
+	}
+};
+
+struct sprite_overlay : sprite {
+	explicit sprite_overlay(sprite *base) : sprite(*base) {}
+
+	pixel_image canvas;
+
+	cpix sampleComposed(float x, float y) override {
+		return canvas.sampleComposed(x, y);
+	}
+
+	pixel sampleImage(float x, float y) override {
+		return canvas.sampleImage(x, y);
+	}
+
+	void set(sprite *sp) {
+		canvas.blank(getDim());
+		add(sp);
+	}
+
+	void add(sprite *sp) {
+		canvas.overlay(sp);
+	}
+};
+
+struct random_overlay : sprite_overlay {
+	random_overlay(sprite *base, sprite *overlay) : sprite_overlay(base) {
+		(void)overlay;
+		set(base);
+	}
+};
+
+struct simple_connecting_sprite : sprite {
+	simple_connecting_sprite(sprite *base, sprite *over)
+		: sprite(), base(base), over(over) {}
+
+	// default sprite is tr
+	void draw_connections(sizei area, draw_target *target,
+	                      bool tl, bool tr, bool bl, bool br);
+
+	void draw_connections(sizei area, draw_target *target, bool *con) {
+		draw_connections(area, target, con[0], con[1], con[2], con[3]);
+	}
+
+	sprite *base;
+	sprite *over;
+};
+
+extern sprite selector_sprite;
+
+extern sprite road_sprite;
+extern sprite road_con_sprite;
+extern sprite street_sprite;
+extern sprite street_con_sprite;
+
+extern sprite pool_sprite;
+extern sprite pool_con_sprite;
+extern sprite dry_pool_sprite;
+extern sprite dry_pool_con_sprite;
+
+extern sprite sand_sprite;
+extern sprite grass_sprite;
+extern sprite_overlay grass_sprite_random;
+extern sprite dry_dirt_sprite;
+extern sprite wet_dirt_sprite;
+extern sprite dry_plop_sprite;
+extern sprite wet_plop_sprite;
+
+extern sprite water_tower_sprite;
+extern sprite water_well_sprite;
+extern sprite large_water_pump_sprite;
+extern sprite water_pipe_sprite;
+extern sprite water_pipe_con_sprite;
+
+extern sprite no_water_sprite;
+extern sprite no_road_sprite;
+
+extern sprite tall_building_sprite;
+extern sprite building1_sprite;
+extern sprite building2_sprite;
+extern sprite building3_sprite;
+extern sprite building4_sprite;
+
+extern simple_connecting_sprite road_con_tex_sprite;
+extern simple_connecting_sprite street_con_tex_sprite;
+extern simple_connecting_sprite pool_con_tex_sprite;
+extern simple_connecting_sprite water_pipe_con_tex_sprite;

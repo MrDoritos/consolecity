@@ -1,7 +1,11 @@
 log.txt
 .old
 .vscode
+build/
 callgrind*
 perf.data
 *.o
 *.log
+consolecity
+consolecity_debug
+consolecity_palette
