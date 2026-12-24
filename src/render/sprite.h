@@ -179,6 +179,10 @@ struct procedural_sprite : sprite {
 
 	void initDiamond(pixel fill, pixel border);
 	void initPowerPlantPlaceholder();
+	void initIsoBuilding(int footW, int footH, int wallPx,
+	                     pixel padColor, pixel wallLeft, pixel wallRight,
+	                     pixel roofColor, pixel roofTrim, pixel windowColor,
+	                     bool scaffold = false, bool stacks = false);
 	void initMaskedFromAtlas(sprite &maskSrc, pixel color);
 	void initZoneBgFromAtlas(sprite &maskSrc, pixel fill, pixel accent, int densityLevel);
 };
@@ -258,6 +262,24 @@ extern procedural_sprite unpowered_tile_sprite;
 extern procedural_sprite service_good_sprite;
 extern procedural_sprite service_mid_sprite;
 extern procedural_sprite service_bad_sprite;
+
+// Zoned building procedural placeholders (swappable 1-for-1 with future textures.png art)
+extern procedural_sprite construction_1x1_sprite;
+extern procedural_sprite construction_2x1_sprite;
+extern procedural_sprite construction_2x2_sprite;
+extern procedural_sprite abandoned_1x1_sprite;
+extern procedural_sprite abandoned_2x1_sprite;
+extern procedural_sprite abandoned_2x2_sprite;
+extern procedural_sprite res_low_1x1_sprite;
+extern procedural_sprite res_med_1x1_sprite;
+extern procedural_sprite res_med_2x1_sprite;
+extern procedural_sprite res_high_2x2_sprite;
+extern procedural_sprite com_low_1x1_sprite;
+extern procedural_sprite com_med_2x1_sprite;
+extern procedural_sprite com_high_2x2_sprite;
+extern procedural_sprite ind_low_1x1_sprite;
+extern procedural_sprite ind_med_2x1_sprite;
+extern procedural_sprite ind_high_2x2_sprite;
 
 extern sprite tall_building_sprite;
 extern sprite building1_sprite;

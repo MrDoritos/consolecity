@@ -32,12 +32,12 @@ A phased roadmap for stabilizing, refactoring, and expanding **ConsoleCity** (`T
 
 Detailed specification in [docs/DESIGN.md](DESIGN.md).
 
-### Milestone 5.1 — Zone Growth, Consolidation & Stochastic Foundation
+### Milestone 5.1 — Zone Growth, Consolidation & Stochastic Foundation (Complete)
 - [x] R/C/I zone tools (`Residential`, `Commercial`, `Industrial`) with `Low`/`Med`/`High` density (`3` key), color-masked sprites from `textures.png` `(2,2)`/`(3,2)`/`(3,3)` + patterns & `L`/`M`/`H` labels, automatic road facing, SimCity-style auto-streets (`w/h >= 5`), 4-way anchored `W`/`A`/`S`/`D` expand, and zone-switch size preservation.
-- [ ] Value-typed `BuildingProfile` (forward-compatible with Phase 6 stochastic distributions) and swappable `BuildingCatalog` with R/C/I + construction + abandoned placeholder sprites.
-- [ ] Extend powered-grid reach to adjacent/nearby zoned tiles so empty zoned lots can ignite development.
-- [ ] Probabilistic lot spawning, construction stage progression (`animationProgress`), Med/High consolidation into `2×1` and `2×2` buildings, utility-gated growth (Low Res/Ind: Road+Power; Med/High & all Com: Road+Power+Water), and probabilistic abandonment/recovery.
-- [ ] Live R/C/I population, jobs, capacity, and demand feedback loop driving `CityStats` and HUD bars.
+- [x] Value-typed `BuildingProfile` (forward-compatible with Phase 6 stochastic distributions) and swappable `ZonedBuildingDef` catalog with true-isometric R/C/I + construction + abandoned placeholder sprites.
+- [x] Extended powered-grid reach to nearby empty zoned tiles and 1-tile street crossings so newly zoned neighborhoods ignite and conduct organically.
+- [x] Probabilistic lot spawning, construction stage progression (`animationProgress`), Med/High consolidation into `2×1` and `2×2` buildings, utility-gated growth (Low Res/Ind: Road+Power; Med/High & all Com: Road+Power+Water), and probabilistic abandonment/recovery softened by `offGridTolerance`.
+- [x] Live R/C/I population, jobs, capacity, and demand feedback loop driving `CityStats`, top-right `Pop:` HUD, and RCI bars (`j` overlay).
 
 ### Milestone 5.2 — Economy Modes & Core Civic Services
 - [ ] `EconomyMode` (`Sandbox` default until Game Menu exists, `Minimal`, `FullFinance`: treasury, build/demolish costs, R/C/I tax rates, department funding sliders, municipal bonds/loans, interest, bankruptcy/bailout).

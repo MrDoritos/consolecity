@@ -10,6 +10,7 @@
 #include "render/camera.h"
 #include "render/sprite.h"
 #include "sim/simulation.h"
+#include "sim/zone_growth.h"
 #include "world/entities.h"
 #include "world/game.h"
 #include "world/zoning.h"
@@ -143,15 +144,18 @@ void displayWarnings() {
 		for (int y = visible.y; y < visible.y + visible.height; y++) {
 			tileComplete tc = getComplete(x, y);
 			plop *pl = tc.plop_instance;
-			if (!pl || !pl->utility.hasWarning())
+			if (!pl || !pl->utility.hasWarning() || pl->building.underConstruction)
 				continue;
 			if (!drawnPlops.insert(pl->id).second)
 				continue;
 
+			bool waterRequired = !pl->building.isZonedBuilding() ||
+			                     zoneRequiresWater(pl->building.zoneType, pl->building.density);
+
 			std::vector<sprite *> icons;
 			if (pl->utility.needsPower() && !pl->utility.powered)
 				icons.push_back(&no_power_sprite);
-			if (pl->utility.needsWater() && !pl->utility.watered)
+			if (waterRequired && pl->utility.needsWater() && !pl->utility.watered)
 				icons.push_back(&no_water_sprite);
 			if (pl->utility.requiresRoad && !pl->utility.roadConnected)
 				icons.push_back(&no_road_sprite);
@@ -285,13 +289,14 @@ void displayStats() {
 
 void displayDate() {
 	const SimClock &clk = simulation.clock;
-	char buf[80];
+	const CityStats &st = simulation.stats;
+	char buf[96];
 	if (overlayView != OverlayView::Normal) {
-		snprintf(buf, sizeof(buf), "[%s] Y%i M%i/D%i [%s]",
-		         overlayViewName(overlayView), clk.year, clk.month, clk.day, clk.speedLabel());
+		snprintf(buf, sizeof(buf), "[%s] Pop:%i Y%i M%i/D%i [%s]",
+		         overlayViewName(overlayView), st.population, clk.year, clk.month, clk.day, clk.speedLabel());
 	} else {
-		snprintf(buf, sizeof(buf), "Y%i M%i/D%i [%s]",
-		         clk.year, clk.month, clk.day, clk.speedLabel());
+		snprintf(buf, sizeof(buf), "Pop:%i Y%i M%i/D%i [%s]",
+		         st.population, clk.year, clk.month, clk.day, clk.speedLabel());
 	}
 	int x = std::max(0, adv::width - 4 - static_cast<int>(strlen(buf)));
 	adv::write(x, 0, buf);
@@ -363,6 +368,15 @@ void displayInfo() {
 	printVar("buildingsPower", static_cast<float>(st.buildingsWithPower));
 	printVar("buildingsWater", static_cast<float>(st.buildingsWithWater));
 	printVar("buildingsRoad", static_cast<float>(st.buildingsWithRoad));
+	printVar("constructing", static_cast<float>(st.constructingBuildings));
+	printVar("abandoned", static_cast<float>(st.abandonedBuildings));
+	printVar("pop", static_cast<float>(st.population));
+	printVar("resCap", static_cast<float>(st.residentialCapacity));
+	printVar("comJobs", static_cast<float>(st.commercialJobs));
+	printVar("indJobs", static_cast<float>(st.industrialJobs));
+	printVar("RCI_R", st.residentialDemand);
+	printVar("RCI_C", st.commercialDemand);
+	printVar("RCI_I", st.industrialDemand);
 	printVar("retained_objects", static_cast<float>(retained_targets.size()));
 	printVar("instanceCount", static_cast<float>(registry.instances.size()));
 	printVar("environment", st.environment);

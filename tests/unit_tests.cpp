@@ -12,6 +12,7 @@
 #include "render/target.h"
 #include "sim/sim_clock.h"
 #include "sim/simulation.h"
+#include "sim/zone_growth.h"
 #include "ui/display.h"
 #include "world/entities.h"
 #include "world/game.h"
@@ -322,6 +323,7 @@ static void test_zoning_placement_facing_and_auto_roads() {
 	assert(ztp.isPlop() && ztp.getPlopId() == 42);
 
 	game.init({0, 0, 24, 24});
+	std::srand(12345);
 	game.destroy({0, 0, 24, 24});
 
 	// Density cycling: Low -> Medium -> High -> Low
@@ -428,6 +430,138 @@ static void test_zoning_placement_facing_and_auto_roads() {
 	activeTarget = nullptr;
 }
 
+static void test_zone_growth_consolidation_and_abandonment() {
+	logFile = nullptr;
+	std::srand(12345);
+	mainAtlas.blank({256, 256});
+	initPlaceholderSprites();
+
+	// Verify procedural R/C/I + construction + abandoned sprite dimensions & transparent front corners
+	assert(res_low_1x1_sprite.getDim() == posi(16, 32));
+	assert(res_med_2x1_sprite.getDim() == posi(32, 32));
+	assert(res_high_2x2_sprite.getDim() == posi(32, 48));
+	assert(construction_2x2_sprite.getDim() == posi(32, 48));
+	assert(abandoned_2x2_sprite.getDim() == posi(32, 48));
+	assert(res_high_2x2_sprite.sampleImage(0.99f, 0.99f).a == 0);
+	assert(com_high_2x2_sprite.sampleImage(0.01f, 0.99f).a == 0);
+
+	game.init({0, 0, 24, 24});
+	std::srand(12345);
+	game.destroy({0, 0, 24, 24});
+	for (int y = 0; y < 24; y++) {
+		for (int x = 0; x < 24; x++) {
+			getPartial(x, y)->setUnderground(0);
+		}
+	}
+
+	// Power plant at (2, 2, 2x2) + pylon at (4, 3) + road along y=4
+	game.place({2, 2, 2, 2}, &power_plant_plop);
+	game.place({4, 3, 1, 1}, &power_line_plop);
+	for (int x = 4; x <= 9; x++) {
+		game.place({x, 4, 1, 1}, &road_plop);
+	}
+
+	// Low Residential at (5, 5, 2x1) & Low Commercial at (7, 5, 2x1) — NO water pipes yet
+	selectedZoneDensity = ZoneDensity::Low;
+	game.place({5, 5, 2, 1}, &res_zone_tile);
+	game.place({7, 5, 2, 1}, &com_zone_tile);
+	game.place({7, 3, 1, 1}, &power_line_plop); // powers (7,5)-(8,5) too
+	simulation.runFullUpdate();
+
+	// Powered grid must reach adjacent empty zoned lots!
+	assert(getPartial(5, 5)->hasPower());
+	assert(getPartial(7, 5)->hasPower());
+
+	// Low Res is eligible without water; Commercial requires water
+	assert(isZoneTileEligibleForGrowth({5, 5}));
+	assert(!isZoneTileEligibleForGrowth({7, 5}));
+
+	// Spawn a 1x1 Low Res building, verify construction -> completion -> stochastic profile & population
+	plop *cottage = spawnZonedBuilding({5, 5, 1, 1}, ZoneType::Residential, ZoneDensity::Low, 1);
+	assert(cottage != nullptr);
+	assert(cottage->building.underConstruction);
+	assert(getPartial(5, 5)->getZoneType() == ZoneType::Residential); // underlying zone preserved!
+	float wSum = cottage->building.wealthDist[0] + cottage->building.wealthDist[1] + cottage->building.wealthDist[2];
+	float sSum = cottage->building.spendingDist[0] + cottage->building.spendingDist[1] + cottage->building.spendingDist[2];
+	assert(std::fabs(wSum - 1.0f) < 0.001f);
+	assert(std::fabs(sSum - 1.0f) < 0.001f);
+	assert(cottage->building.offGridTolerance > 0.0f && cottage->building.offGridTolerance < 1.0f);
+
+	int completed = 0;
+	for (int step = 0; step < 4; step++) {
+		completed += advanceConstruction(0.35f);
+	}
+	assert(completed == 1);
+	assert(!cottage->building.underConstruction);
+	simulation.runFullUpdate();
+	assert(simulation.stats.population > 0);
+	assert(simulation.stats.residentialCapacity >= cottage->building.capacity);
+
+	// High-density consolidation test: watered + powered + roaded 4x4 High Residential block
+	game.destroy({0, 0, 24, 24});
+	for (int y = 0; y < 24; y++) {
+		for (int x = 0; x < 24; x++) {
+			getPartial(x, y)->setUnderground(0);
+		}
+	}
+	game.place({2, 2, 2, 2}, &power_plant_plop);
+	game.place({4, 2, 1, 1}, &power_line_plop);
+	game.place({5, 2, 1, 1}, &water_tower_plop);
+	for (int y = 3; y <= 9; y++) {
+		water_pipe_tile.onPlaceEvent(getComplete(5, y));
+	}
+	game.place({5, 5, 1, 1}, &power_line_plop);
+	for (int x = 6; x <= 10; x++) {
+		game.place({x, 5, 1, 1}, &road_plop);
+	}
+	// Connect pylon across the 1-tile road to verify 1-tile street power bridging
+	game.place({6, 4, 1, 1}, &power_line_plop);
+	selectedZoneDensity = ZoneDensity::High;
+	game.place({6, 6, 4, 2}, &res_zone_tile);
+	simulation.runFullUpdate();
+
+	bool sawMultiTile = false;
+	for (int m = 0; m < 16; m++) {
+		stepZoneGrowth(true);
+		advanceConstruction(1.0f);
+		simulation.runFullUpdate();
+		for (int x = 6; x < 10; x++) {
+			for (int y = 6; y < 8; y++) {
+				plop *pl = getComplete(x, y).plop_instance;
+				if (pl && pl->building.isZonedBuilding() && pl->size.area() > 1) {
+					sawMultiTile = true;
+				}
+			}
+		}
+		if (sawMultiTile)
+			break;
+	}
+	assert(sawMultiTile);
+	assert(simulation.stats.population > 0);
+
+	// Cut power plant -> prolonged outage causes probabilistic abandonment, then restoring power allows recovery
+	game.destroy({2, 2, 2, 2});
+	simulation.runFullUpdate();
+	for (int m = 0; m < 10; m++) {
+		stepZoneGrowth(true);
+		simulation.runFullUpdate();
+	}
+	assert(simulation.stats.abandonedBuildings > 0);
+
+	// Restore power plant -> abandoned buildings probabilistically recover
+	game.place({2, 2, 2, 2}, &power_plant_plop);
+	simulation.runFullUpdate();
+	int initialAbandoned = simulation.stats.abandonedBuildings;
+	for (int m = 0; m < 10; m++) {
+		stepZoneGrowth(true);
+		simulation.runFullUpdate();
+	}
+	assert(simulation.stats.abandonedBuildings < initialAbandoned);
+
+	selectedZoneDensity = ZoneDensity::Low;
+	game.shutdown();
+}
+
 static void test_sim_clock_and_speeds() {
 	SimClock clk;
 	assert(clk.year == 1 && clk.month == 1 && clk.day == 1);
@@ -470,6 +604,7 @@ static void test_sim_clock_and_speeds() {
 static void test_power_water_dependency_and_fcfs() {
 	logFile = nullptr;
 	game.init({0, 0, 24, 24});
+	std::srand(12345);
 	game.destroy({0, 0, 24, 24});
 	for (int y = 0; y < 24; y++) {
 		for (int x = 0; x < 24; x++) {
@@ -555,6 +690,7 @@ static void test_power_water_dependency_and_fcfs() {
 static void test_pylon_radius_transmission() {
 	logFile = nullptr;
 	game.init({0, 0, 24, 24});
+	std::srand(12345);
 	game.destroy({0, 0, 24, 24});
 
 	// Power plant at (2, 2, 2x2) + adjacent Pylon A at (4, 2)
@@ -719,6 +855,7 @@ int main() {
 	RUN_TEST(test_place_destroy_and_stale);
 	RUN_TEST(test_bulk_resize_policy);
 	RUN_TEST(test_zoning_placement_facing_and_auto_roads);
+	RUN_TEST(test_zone_growth_consolidation_and_abandonment);
 	RUN_TEST(test_sim_clock_and_speeds);
 	RUN_TEST(test_power_water_dependency_and_fcfs);
 	RUN_TEST(test_pylon_radius_transmission);

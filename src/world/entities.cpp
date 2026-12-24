@@ -367,7 +367,25 @@ void plop::render(tileEvent e) {
 	if (!(rendererPos == renderingPos))
 		return;
 
-	tex->draw(tileBase::getRenderArea(plopPos), target);
+	sprite *drawTex = tex;
+	const BuildingProfile &bp = e.plop_instance->building;
+	if (bp.underConstruction) {
+		if (plopPos.width == 2 && plopPos.height == 2)
+			drawTex = &construction_2x2_sprite;
+		else if (plopPos.width == 2 && plopPos.height == 1)
+			drawTex = &construction_2x1_sprite;
+		else
+			drawTex = &construction_1x1_sprite;
+	} else if (bp.abandoned) {
+		if (plopPos.width == 2 && plopPos.height == 2)
+			drawTex = &abandoned_2x2_sprite;
+		else if (plopPos.width == 2 && plopPos.height == 1)
+			drawTex = &abandoned_2x1_sprite;
+		else
+			drawTex = &abandoned_1x1_sprite;
+	}
+
+	drawTex->draw(tileBase::getRenderArea(plopPos), target);
 }
 
 tilePartial plop::getDefaultState() {

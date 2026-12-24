@@ -157,6 +157,29 @@ void _game::destroy(sizei size) {
 	destroy(getEvent(size));
 }
 
+void _game::clearPlopsOnly(sizei size) {
+	for (tileComplete tc : getTiles(size)) {
+		if (tc.partial != nullptr && tc.partial->isPlop()) {
+			int pid = tc.partial->getPlopId();
+			plop *livePlop = static_cast<plop *>(registry.getInstance(pid));
+			if (livePlop != nullptr) {
+				sizei plopArea = livePlop->size;
+				for (tilePartial *ptp : getPartials(plopArea)) {
+					if (ptp != nullptr && ptp->getPlopId() == pid) {
+						ptp->setPlopId(0);
+						ptp->setZoneConstructed(false);
+					}
+				}
+				livePlop->free();
+			} else {
+				tc.partial->setPlopId(0);
+				tc.partial->setZoneConstructed(false);
+			}
+		}
+	}
+	graphicsUpdate = true;
+}
+
 void _game::place(sizei size, tileBase *base) {
 	tileEvent e = getEvent(size);
 	e.parent = base;

@@ -28,7 +28,9 @@ Guidance for AI coding agents working on this repository.
 | `src/render/sprite.h/.cpp` | `pixel_image`, `atlas` (`getMainAtlas()`), `sprite`, `procedural_sprite` placeholders (`initPlaceholderSprites()`), `simple_connecting_sprite`, and sprite instances. |
 | `src/sim/sim_clock.h/.cpp` | Real-time delta-time `SimClock` (`1x`/`2x`/`4x`/paused, `year`/`month`/`day`, `skipMonth()`). |
 | `src/sim/utility.h` | Value-typed `ResourcePort`, `ServiceEmitter`, and `UtilityNode` (replaces legacy raw-pointer network classes). |
-| `src/sim/simulation.h/.cpp` | `Simulation` (`simulation`), `CityStats`, `ServiceFieldGrid`, and dependency-ordered passes (`Road` → `Power` → `Water` → `Services`). |
+| `src/sim/building_profile.h` | Value-typed `BuildingProfile` (zone tier, construction, abandonment, capacity/occupants, and Phase 6 stochastic trait hooks). |
+| `src/sim/zone_growth.h/.cpp` | Swappable `ZonedBuildingDef` catalog, probabilistic lot spawning, Med/High `2×1`/`2×2` consolidation, construction progression, abandonment/recovery, and R/C/I demand feedback. |
+| `src/sim/simulation.h/.cpp` | `Simulation` (`simulation`), `CityStats`, `ServiceFieldGrid`, and dependency-ordered passes (`Road` → `Power` → `Water` → `Services` → `RCI`). |
 | `src/world/tile_data.h` | `EVENT`/`FLAG` enums, `OverlayView` (`Normal`/`Water`/`Power`/`Services`), and `tilePartial` cell state. |
 | `src/world/entities.h/.cpp` | `piece`, `tileComplete`, `tileEvent`, `instance_registry` ($O(1)$ ID map), `tileBase`/`tile`/`plop` hierarchy (with embedded `UtilityNode`), `selector`, and prototypes. |
 | `src/world/game.h/.cpp` | `util` loops, `_game` (`init`, `place`, `destroy`, `fireEvent`, `shutdown`), and tile accessors. |

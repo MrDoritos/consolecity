@@ -20,6 +20,7 @@ CORE_SRCS := \
 	src/render/sprite.cpp \
 	src/sim/sim_clock.cpp \
 	src/sim/simulation.cpp \
+	src/sim/zone_growth.cpp \
 	src/world/entities.cpp \
 	src/world/game.cpp \
 	src/world/zoning.cpp \

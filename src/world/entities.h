@@ -8,6 +8,7 @@
 
 #include "math/geometry.h"
 #include "render/sprite.h"
+#include "sim/building_profile.h"
 #include "sim/utility.h"
 #include "world/tile_data.h"
 
@@ -297,6 +298,7 @@ struct plop : public tileBase {
 	sizei size;
 	sprite *tex = nullptr;
 	UtilityNode utility;
+	BuildingProfile building;
 };
 
 struct plop_connecting : public plop {

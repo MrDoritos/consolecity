@@ -6,6 +6,7 @@
 #include <unordered_map>
 #include <unordered_set>
 
+#include "sim/zone_growth.h"
 #include "world/entities.h"
 #include "world/game.h"
 #include "world/zoning.h"
@@ -138,11 +139,14 @@ ClockTickResult Simulation::update(float dtSeconds) {
 	ClockTickResult tick = clock.advance(dtSeconds);
 
 	if (tick.monthChanged()) {
+		stepZoneGrowth(true);
 		runFullUpdate();
 		graphicsUpdate = true;
 	} else if (tick.dayChanged()) {
-		// Periodic lightweight refresh on day 1 / 15 so changes feel responsive
-		if (clock.day == 1 || clock.day == 15) {
+		if (advanceConstruction(0.35f) > 0) {
+			runFullUpdate();
+			graphicsUpdate = true;
+		} else if (clock.day == 1 || clock.day == 15) {
 			runFullUpdate();
 			graphicsUpdate = true;
 		}
@@ -159,6 +163,7 @@ void Simulation::runFullUpdate() {
 	updatePowerNetworks();
 	updateWaterNetworks();
 	updateServiceFields();
+	updateRciStatsAndDemand();
 }
 
 void Simulation::updateRoadConnectivity() {
@@ -300,10 +305,20 @@ void Simulation::updatePowerNetworks() {
 					if (!game.isInBounds(nb))
 						continue;
 					int nIdx = tileIndex(nb.x, nb.y);
-					if (visited[nIdx] || !isPowerConductingTile(nb.x, nb.y))
-						continue;
-					visited[nIdx] = 1;
-					q.push(nb);
+					if (!visited[nIdx] && isPowerConductingTile(nb.x, nb.y)) {
+						visited[nIdx] = 1;
+						q.push(nb);
+					} else if (isRoadPlop(getComplete(nb).plop_instance)) {
+						// Power jumps cleanly across a 1-tile road/street between developed lots
+						posi across = nb.add(nb.sub(cur));
+						if (game.isInBounds(across)) {
+							int aIdx = tileIndex(across.x, across.y);
+							if (!visited[aIdx] && isPowerConductingTile(across.x, across.y)) {
+								visited[aIdx] = 1;
+								q.push(across);
+							}
+						}
+					}
 				}
 
 				auto it = pylonAdj.find(tileIndex(cur.x, cur.y));
@@ -365,8 +380,9 @@ void Simulation::updatePowerNetworks() {
 				}
 			}
 
-			// Mark powered grid tiles when grid has supply
+			// Mark powered grid tiles when grid has supply, plus nearby empty zoned tiles so zones can ignite
 			if (netMaxSupply > 0.0f) {
+				constexpr int kZonePowerReach = 2;
 				for (const posi &tilePos : componentTiles) {
 					tileComplete tc = getComplete(tilePos);
 					bool tilePowered = true;
@@ -375,6 +391,17 @@ void Simulation::updatePowerNetworks() {
 					}
 					if (tilePowered) {
 						getPartial(tilePos)->setPower(true);
+						for (int dx = -kZonePowerReach; dx <= kZonePowerReach; dx++) {
+							for (int dy = -kZonePowerReach; dy <= kZonePowerReach; dy++) {
+								posi zp{tilePos.x + dx, tilePos.y + dy};
+								if (!game.isInBounds(zp))
+									continue;
+								tilePartial *ztp = getPartial(zp);
+								if (ztp && ztp->hasZone() && !ztp->isPlop()) {
+									ztp->setPower(true);
+								}
+							}
+						}
 					}
 				}
 			}
@@ -655,9 +682,4 @@ void Simulation::updateServiceFields() {
 	} else {
 		stats.traffic = 1.0f;
 	}
-
-	// RCI demands placeholder (full zoning growth in Phase 5)
-	stats.commercialDemand = static_cast<float>(stats.commercialPopulation + 1) / static_cast<float>(stats.commercialJobs + 1);
-	stats.industrialDemand = static_cast<float>(stats.industrialPopulation + 1) / static_cast<float>(stats.industrialJobs + 1);
-	stats.residentialDemand = static_cast<float>(stats.population + 1) / static_cast<float>(stats.residentialCapacity + 1);
 }

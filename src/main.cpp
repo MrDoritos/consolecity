@@ -13,6 +13,7 @@
 #include "render/sprite.h"
 #include "render/target.h"
 #include "sim/simulation.h"
+#include "sim/zone_growth.h"
 #include "ui/display.h"
 #include "world/entities.h"
 #include "world/game.h"
@@ -275,6 +276,7 @@ int wmain() {
 				break;
 			case 'k':
 				simulation.clock.skipMonth();
+				stepZoneGrowth(true);
 				simulation.runFullUpdate();
 				break;
 			default:

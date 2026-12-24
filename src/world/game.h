@@ -52,6 +52,7 @@ struct _game {
 
 	void destroy(sizei size);
 	void destroy(tileEvent e);
+	void clearPlopsOnly(sizei size);
 	void place(sizei size, tileBase *base);
 	void place(tileEvent e);
 

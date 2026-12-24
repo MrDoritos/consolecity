@@ -28,6 +28,8 @@ struct CityStats {
 	int buildingsWithRoad = 0;
 	int buildingsWithPower = 0;
 	int buildingsWithWater = 0;
+	int constructingBuildings = 0;
+	int abandonedBuildings = 0;
 
 	int commercialJobs = 0;
 	int commercialPopulation = 0;

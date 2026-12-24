@@ -26,6 +26,8 @@ consolecity/
 │   ├── sim/
 │   │   ├── sim_clock.h/.cpp          # Real-time delta-time SimClock (pause, 1x/2x/4x, Y/M/D)
 │   │   ├── utility.h                 # Value-typed ResourcePort, ServiceEmitter, UtilityNode
+│   │   ├── building_profile.h        # Value-typed BuildingProfile + Phase 6 stochastic trait hooks
+│   │   ├── zone_growth.h/.cpp        # ZonedBuildingDef catalog, lot growth/consolidation/RCI loop
 │   │   └── simulation.h/.cpp         # Simulation, CityStats, ServiceFieldGrid, network solvers
 │   ├── world/
 │   │   ├── tile_data.h               # EVENT/FLAG enums, OverlayView, ZoneType/Density, tilePartial
