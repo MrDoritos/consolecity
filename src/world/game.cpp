@@ -41,6 +41,37 @@ bool _game::isInBounds(sizei p) const {
 	return getMapSize().contains(p);
 }
 
+double _game::estimatePlacementCost(sizei area, tileBase *tool, bool pipeMode) const {
+	if (pipeMode)
+		return 5.0;
+	if (!tool)
+		return 0.0;
+
+	if (tool->getZoneType() != ZoneType::None) {
+		ZonePlacementPlan plan = planZonePlacement(area, tool->getZoneType(), selectedZoneDensity);
+		double zoneCost = static_cast<double>(plan.zoneTiles.size()) * static_cast<double>(tool->getBuildCost());
+		double streetCost = 0.0;
+		for (const posi &sp : plan.streetTiles) {
+			if (isInBounds(sp) && !isMapRoadTile(sp)) {
+				streetCost += static_cast<double>(street_plop.getBuildCost());
+			}
+		}
+		return zoneCost + streetCost;
+	}
+
+	if (!tool->isResizable()) {
+		return static_cast<double>(tool->getBuildCost());
+	}
+
+	std::set<piece> selection = tileSelection::fitSelection(area, tool);
+	return static_cast<double>(selection.size()) * static_cast<double>(tool->getBuildCost());
+}
+
+double _game::estimateBulldozeCost(sizei area, bool pipeMode) const {
+	int tiles = pipeMode ? 1 : std::max(1, area.area());
+	return static_cast<double>(tiles) * simulation.economy.config.bulldozeCostPerTile;
+}
+
 std::vector<tileComplete> _game::getTiles(sizei size) {
 	std::vector<tileComplete> tiles;
 

@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "math/geometry.h"
+#include "sim/economy.h"
 #include "sim/sim_clock.h"
 #include "sim/utility.h"
 
@@ -79,6 +80,7 @@ struct Simulation {
 	SimClock clock;
 	CityStats stats;
 	ServiceFieldGrid services;
+	EconomyState economy;
 	std::vector<PowerLink> powerLinks;
 
 	void reset(sizei mapSize);

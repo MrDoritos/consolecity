@@ -39,9 +39,9 @@ Detailed specification in [docs/DESIGN.md](DESIGN.md).
 - [x] Probabilistic lot spawning, construction stage progression (`animationProgress`), Med/High consolidation into `2×1` and `2×2` buildings, utility-gated growth (Low Res/Ind: Road+Power; Med/High & all Com: Road+Power+Water), and probabilistic abandonment/recovery softened by `offGridTolerance`.
 - [x] Live R/C/I population, jobs, capacity, and demand feedback loop driving `CityStats`, top-right `Pop:` HUD, and RCI bars (`j` overlay).
 
-### Milestone 5.2 — Economy Modes & Core Civic Services
-- [ ] `EconomyMode` (`Sandbox` default until Game Menu exists, `Minimal`, `FullFinance`: treasury, build/demolish costs, R/C/I tax rates, department funding sliders, municipal bonds/loans, interest, bankruptcy/bailout).
-- [ ] 5 core civic buildings (Police Station, Fire Station, Clinic, School, Park) with procedural placeholders, radial `ServiceFieldGrid` emitters, and monthly upkeep.
+### Milestone 5.2 — Economy Modes & Core Civic Services (Complete)
+- [x] `EconomyMode` (`Sandbox` default until Game Menu exists, `Minimal`, `FullFinance`: treasury, build/demolish costs, R/C/I tax rates + demand feedback, department funding sliders, municipal bonds/loans, interest, bankruptcy/bailout).
+- [x] 5 core civic buildings (Police Station, Fire Station, Clinic, School, Park) with true-isometric procedural placeholders, radial `ServiceFieldGrid` emitters, fire-coverage mitigation, and monthly upkeep.
 
 ### Milestone 5.3 — Categorized Terminal UI, Menu Mouse Support & Panels
 - [ ] Categorized toolbar (`Zones`, `Roads`, `Power`, `Water`, `Civics`, `Terrain`, `Bulldoze`) + persistent compact top/bottom HUD.

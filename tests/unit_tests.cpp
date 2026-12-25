@@ -562,6 +562,126 @@ static void test_zone_growth_consolidation_and_abandonment() {
 	game.shutdown();
 }
 
+static void test_economy_modes_and_finance() {
+	logFile = nullptr;
+	game.init({0, 0, 20, 20});
+
+	// Default mode must be Sandbox (non-finance) until Game Menu exists
+	assert(simulation.economy.mode == EconomyMode::Sandbox);
+	assert(!simulation.economy.isFinanceEnabled());
+	double startCash = simulation.economy.treasury;
+	assert(simulation.economy.spend(999999.0));
+	assert(simulation.economy.treasury == startCash);
+	assert(std::fabs(simulation.economy.taxDemandModifier(ZoneType::Residential) - 1.0f) < 0.001f);
+
+	// Minimal mode enforces treasury spending & flat tax + upkeep
+	simulation.economy.setMode(EconomyMode::Minimal);
+	assert(simulation.economy.isFinanceEnabled());
+	assert(simulation.economy.spend(1500.0));
+	assert(std::fabs(simulation.economy.treasury - (startCash - 1500.0)) < 0.01);
+	assert(!simulation.economy.spend(startCash + 100.0));
+
+	// Verify placement cost estimates (fixed plop, bulk park, pipes, zone+auto-streets)
+	assert(std::fabs(game.estimatePlacementCost({5, 5, 2, 2}, &power_plant_plop, false) - 1500.0) < 0.01);
+	assert(std::fabs(game.estimatePlacementCost({5, 5, 2, 2}, &park_plop, false) - 320.0) < 0.01);
+	assert(std::fabs(game.estimatePlacementCost({5, 5, 1, 1}, &grass_tile, true) - 5.0) < 0.01);
+	selectedZoneDensity = ZoneDensity::Low;
+	assert(game.estimatePlacementCost({5, 5, 5, 5}, &res_zone_tile, false) > 0.0);
+
+	// FullFinance: adjustable tax rates shift RCI demand modifier
+	simulation.economy.setMode(EconomyMode::FullFinance);
+	simulation.economy.setTaxRate(ZoneType::Residential, 0.02f);
+	float lowTaxMod = simulation.economy.taxDemandModifier(ZoneType::Residential);
+	simulation.economy.setTaxRate(ZoneType::Residential, 0.16f);
+	float highTaxMod = simulation.economy.taxDemandModifier(ZoneType::Residential);
+	assert(lowTaxMod > 1.0f && highTaxMod < 1.0f && lowTaxMod > highTaxMod);
+
+	// Bonds/loans & monthly debt service
+	double preLoan = simulation.economy.treasury;
+	assert(simulation.economy.issueBond(10000.0, 20, 0.01f));
+	assert(std::fabs(simulation.economy.treasury - (preLoan + 10000.0)) < 0.01);
+	assert(std::fabs(simulation.economy.totalDebt() - 10000.0) < 0.01);
+	simulation.economy.stepMonthly();
+	assert(simulation.economy.lastLedger.loanPayments > 0.0);
+	assert(simulation.economy.totalDebt() < 10000.0);
+
+	// Bankruptcy & bailout recovery
+	simulation.economy.treasury = -6000.0;
+	simulation.economy.stepMonthly();
+	assert(simulation.economy.bankrupt);
+	assert(simulation.economy.triggerBailout());
+	assert(!simulation.economy.bankrupt);
+	assert(simulation.economy.totalDebt() == 0.0);
+	assert(simulation.economy.treasury >= simulation.economy.config.bailoutGrant);
+	assert(simulation.economy.bailoutsUsed == 1);
+
+	// Restore Sandbox default cleanly
+	simulation.economy.reset(EconomyMode::Sandbox);
+	game.shutdown();
+}
+
+static void test_civic_buildings_and_service_impact() {
+	logFile = nullptr;
+	mainAtlas.blank({256, 256});
+	initPlaceholderSprites();
+
+	assert(police_station_sprite.getDim() == posi(32, 32));
+	assert(fire_station_sprite.getDim() == posi(32, 32));
+	assert(clinic_sprite.getDim() == posi(16, 32));
+	assert(school_sprite.getDim() == posi(32, 48));
+	assert(park_sprite.getDim() == posi(16, 32));
+	assert(school_sprite.sampleImage(0.99f, 0.99f).a == 0);
+	assert(park_plop.isResizable());
+	assert(!police_station_plop.isResizable());
+
+	game.init({0, 0, 24, 24});
+	game.destroy({0, 0, 24, 24});
+
+	// Baseline service readings at (12, 12)
+	simulation.runFullUpdate();
+	float baseCrime = simulation.services.get(ServiceType::Crime, 12, 12);
+	float baseHealth = simulation.services.get(ServiceType::Health, 12, 12);
+	float baseEdu = simulation.services.get(ServiceType::Education, 12, 12);
+	float baseLv = simulation.services.get(ServiceType::LandValue, 12, 12);
+
+	// Build power + road + all 5 core civics near (12, 12)
+	game.place({2, 10, 2, 2}, &power_plant_plop);
+	game.place({4, 11, 1, 1}, &power_line_plop);
+	game.place({8, 11, 1, 1}, &power_line_plop);
+	for (int x = 8; x <= 16; x++) {
+		game.place({x, 12, 1, 1}, &road_plop);
+	}
+	game.place({9, 11, 2, 1}, &police_station_plop);
+	game.place({11, 11, 1, 1}, &clinic_plop);
+	game.place({12, 10, 2, 2}, &school_plop);
+	game.place({14, 11, 2, 1}, &fire_station_plop);
+	game.place({12, 13, 1, 1}, &park_plop);
+
+	simulation.economy.setMode(EconomyMode::FullFinance);
+	simulation.runFullUpdate();
+
+	assert(simulation.services.get(ServiceType::Crime, 12, 12) < baseCrime);
+	assert(simulation.services.get(ServiceType::Health, 12, 12) > baseHealth);
+	assert(simulation.services.get(ServiceType::Education, 12, 12) > baseEdu);
+	assert(simulation.services.get(ServiceType::LandValue, 12, 12) > baseLv);
+
+	// Cutting Health department funding to 0% removes Clinic's health boost
+	float fundedHealth = simulation.services.get(ServiceType::Health, 11, 11);
+	simulation.economy.setDepartmentFunding(BudgetDept::Health, 0.0f);
+	simulation.runFullUpdate();
+	assert(simulation.services.get(ServiceType::Health, 11, 11) < fundedHealth);
+
+	// Monthly upkeep counts civic & utility expenses accurately
+	simulation.economy.setDepartmentFunding(BudgetDept::Health, 1.0f);
+	simulation.runFullUpdate();
+	simulation.economy.stepMonthly();
+	assert(simulation.economy.lastLedger.upkeepCivics > 0.0);
+	assert(simulation.economy.lastLedger.upkeepPower > 0.0);
+
+	simulation.economy.reset(EconomyMode::Sandbox);
+	game.shutdown();
+}
+
 static void test_sim_clock_and_speeds() {
 	SimClock clk;
 	assert(clk.year == 1 && clk.month == 1 && clk.day == 1);
@@ -856,6 +976,8 @@ int main() {
 	RUN_TEST(test_bulk_resize_policy);
 	RUN_TEST(test_zoning_placement_facing_and_auto_roads);
 	RUN_TEST(test_zone_growth_consolidation_and_abandonment);
+	RUN_TEST(test_economy_modes_and_finance);
+	RUN_TEST(test_civic_buildings_and_service_impact);
 	RUN_TEST(test_sim_clock_and_speeds);
 	RUN_TEST(test_power_water_dependency_and_fcfs);
 	RUN_TEST(test_pylon_radius_transmission);

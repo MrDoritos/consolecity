@@ -160,6 +160,7 @@ struct tileBase : public tileEventHandler {
 	int typeId = 0;
 	const char *name = "Tile";
 	bool resizable = false;
+	int buildCost = 0;
 
 	virtual void render(tileEvent e) = 0;
 
@@ -175,6 +176,9 @@ struct tileBase : public tileEventHandler {
 	}
 	virtual bool isResizable() const {
 		return resizable;
+	}
+	virtual int getBuildCost() const {
+		return buildCost;
 	}
 	virtual ZoneType getZoneType() const {
 		return ZoneType::None;
@@ -250,7 +254,7 @@ struct tileable : public tile {
 
 struct plop : public tileBase {
 	plop(sprite *tex, int plop_width = 1, int plop_height = 1, bool placeable = true,
-	     const char *plopName = "Building", UtilityNode node = {}, bool allowResize = false);
+	     const char *plopName = "Building", UtilityNode node = {}, bool allowResize = false, int cost = 0);
 	plop();
 	~plop() override;
 
@@ -303,8 +307,8 @@ struct plop : public tileBase {
 
 struct plop_connecting : public plop {
 	explicit plop_connecting(simple_connecting_sprite *tex, bool placeable = true,
-	                         const char *plopName = "Connecting", UtilityNode node = {}, bool allowResize = false)
-		: plop(tex, 1, 1, placeable, plopName, std::move(node), allowResize) {}
+	                         const char *plopName = "Connecting", UtilityNode node = {}, bool allowResize = false, int cost = 0)
+		: plop(tex, 1, 1, placeable, plopName, std::move(node), allowResize, cost) {}
 
 	tileBase *clone() override {
 		return plop::clone<plop_connecting>(this);
@@ -315,8 +319,8 @@ struct plop_connecting : public plop {
 
 struct traffic_plop : public plop {
 	traffic_plop(simple_connecting_sprite *tex, int basic_type, int plop_width = 1, int plop_height = 1,
-	             bool placeable = true, const char *plopName = "Road", UtilityNode node = {})
-		: plop(tex, plop_width, plop_height, placeable, plopName, std::move(node)) {
+	             bool placeable = true, const char *plopName = "Road", UtilityNode node = {}, int cost = 0)
+		: plop(tex, plop_width, plop_height, placeable, plopName, std::move(node), false, cost) {
 		typeId = basic_type;
 	}
 
@@ -392,6 +396,7 @@ struct zone_tile : public tile {
 	zone_tile(ZoneType type, const char *zoneName);
 
 	ZoneType getZoneType() const override { return zoneType; }
+	int getBuildCost() const override;
 	void copyState(tilePartial *tp) override;
 	void render(tileEvent e) override;
 
@@ -414,6 +419,12 @@ extern plop power_line_plop;
 extern plop water_tower_plop;
 extern plop water_well_plop;
 extern plop water_pump_large_plop;
+
+extern plop police_station_plop;
+extern plop fire_station_plop;
+extern plop clinic_plop;
+extern plop school_plop;
+extern plop park_plop;
 
 extern traffic_plop road_plop;
 extern traffic_plop street_plop;

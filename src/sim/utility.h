@@ -6,6 +6,8 @@
 #include <cstdint>
 #include <vector>
 
+#include "sim/economy.h"
+
 enum class UtilityType : uint8_t {
 	Power = 0,
 	Water = 1,
@@ -141,7 +143,10 @@ struct UtilityNode {
 	int powerTransmitRadius = 0; // Pylon-to-pylon wireless transmission radius (tiles)
 	bool requiresPowerForWater = false;
 	bool requiresRoad = false;
+	bool providesFireCoverage = false;
+	float fireCoverageRadius = 0.0f;
 
+	BudgetDept department = BudgetDept::None;
 	float funding = 1.0f;
 	float efficiency = 1.0f;
 	float monthlyCost = 0.0f;

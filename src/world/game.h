@@ -66,6 +66,9 @@ struct _game {
 	bool isInBounds(posi p) const;
 	bool isInBounds(sizei p) const;
 
+	double estimatePlacementCost(sizei area, tileBase *tool, bool pipeMode) const;
+	double estimateBulldozeCost(sizei area, bool pipeMode) const;
+
 	template<typename FUNCTION, typename Tradius>
 	void tileRadiusLoop(posi p, Tradius radius, FUNCTION func) {
 		util::radiusLoop(p, radius, [&](posi target) {

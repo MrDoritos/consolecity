@@ -299,17 +299,20 @@ void updateRciStatsAndDemand() {
 
 	float jobPressure = (totalJobs + 40.0f) / (pop * 0.65f + 45.0f);
 	float envFactor = 0.5f + 0.5f * (0.4f * st.environment + 0.3f * st.health + 0.3f * st.safety);
-	st.residentialDemand = std::clamp(0.45f * jobPressure * envFactor + 0.15f, 0.05f, 1.0f);
+	float resTaxMod = simulation.economy.taxDemandModifier(ZoneType::Residential);
+	st.residentialDemand = std::clamp((0.45f * jobPressure * envFactor + 0.15f) * resTaxMod, 0.05f, 1.0f);
 
 	// Commercial thrives as population grows and people spend
 	float desiredComJobs = pop * 0.35f + 15.0f;
 	float comRatio = desiredComJobs / (static_cast<float>(st.commercialJobs) + 20.0f);
-	st.commercialDemand = std::clamp(0.40f * comRatio * (0.6f + 0.4f * st.landValue) + 0.10f, 0.05f, 1.0f);
+	float comTaxMod = simulation.economy.taxDemandModifier(ZoneType::Commercial);
+	st.commercialDemand = std::clamp((0.40f * comRatio * (0.6f + 0.4f * st.landValue) + 0.10f) * comTaxMod, 0.05f, 1.0f);
 
 	// Industrial supplies early jobs and scales with population
 	float desiredIndJobs = pop * 0.32f + 25.0f;
 	float indRatio = desiredIndJobs / (static_cast<float>(st.industrialJobs) + 25.0f);
-	st.industrialDemand = std::clamp(0.45f * indRatio + 0.15f, 0.05f, 1.0f);
+	float indTaxMod = simulation.economy.taxDemandModifier(ZoneType::Industrial);
+	st.industrialDemand = std::clamp((0.45f * indRatio + 0.15f) * indTaxMod, 0.05f, 1.0f);
 }
 
 void stepZoneGrowth(bool monthlyTick) {

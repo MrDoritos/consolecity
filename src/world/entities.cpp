@@ -23,6 +23,7 @@ UtilityNode makePowerPlantNode() {
 	UtilityNode node;
 	node.port(UtilityType::Power) = ResourcePort::Producer(3000.0f, 500.0f);
 	node.conductsPower = true;
+	node.department = BudgetDept::Power;
 	node.monthlyCost = 150.0f;
 	node.emitters.push_back({ServiceType::Pollution, 0.45f, 7.0f});
 	node.emitters.push_back({ServiceType::LandValue, -0.25f, 6.0f});
@@ -33,6 +34,7 @@ UtilityNode makePowerLineNode() {
 	UtilityNode node;
 	node.conductsPower = true;
 	node.powerTransmitRadius = 5;
+	node.department = BudgetDept::Power;
 	node.monthlyCost = 1.0f;
 	return node;
 }
@@ -43,6 +45,7 @@ UtilityNode makeWaterTowerNode() {
 	node.port(UtilityType::Power) = ResourcePort::Consumer(100.0f, 50.0f, 20.0f);
 	node.conductsPower = true;
 	node.requiresPowerForWater = true;
+	node.department = BudgetDept::Water;
 	node.monthlyCost = 20.0f;
 	return node;
 }
@@ -52,6 +55,7 @@ UtilityNode makeWaterWellNode() {
 	node.port(UtilityType::Water) = ResourcePort::Producer(500.0f, 250.0f);
 	node.conductsPower = true;
 	node.requiresPowerForWater = false; // Rural off-grid fallback
+	node.department = BudgetDept::Water;
 	node.monthlyCost = 5.0f;
 	node.emitters.push_back({ServiceType::LandValue, 0.08f, 3.0f});
 	return node;
@@ -63,21 +67,92 @@ UtilityNode makeLargeWaterPumpNode() {
 	node.port(UtilityType::Power) = ResourcePort::Consumer(400.0f, 200.0f, 50.0f);
 	node.conductsPower = true;
 	node.requiresPowerForWater = true;
+	node.department = BudgetDept::Water;
 	node.monthlyCost = 90.0f;
 	node.emitters.push_back({ServiceType::Pollution, 0.10f, 3.0f});
 	return node;
 }
 
-UtilityNode makeRoadNode() {
+UtilityNode makeRoadNode(float upkeep = 1.0f) {
 	UtilityNode node;
+	node.department = BudgetDept::Roads;
+	node.monthlyCost = upkeep;
 	node.emitters.push_back({ServiceType::Pollution, 0.03f, 2.0f});
 	return node;
 }
 
 UtilityNode makePoolNode() {
 	UtilityNode node;
+	node.department = BudgetDept::Parks;
+	node.monthlyCost = 3.0f;
 	node.emitters.push_back({ServiceType::LandValue, 0.20f, 4.0f});
 	node.emitters.push_back({ServiceType::Health, 0.10f, 4.0f});
+	return node;
+}
+
+UtilityNode makePoliceStationNode() {
+	UtilityNode node;
+	node.port(UtilityType::Power) = ResourcePort::Consumer(80.0f, 40.0f, 15.0f);
+	node.port(UtilityType::Water) = ResourcePort::Consumer(60.0f, 30.0f, 15.0f);
+	node.conductsPower = true;
+	node.requiresRoad = true;
+	node.department = BudgetDept::Police;
+	node.monthlyCost = 60.0f;
+	node.emitters.push_back({ServiceType::Crime, -0.35f, 10.0f});
+	node.emitters.push_back({ServiceType::LandValue, 0.10f, 6.0f});
+	return node;
+}
+
+UtilityNode makeFireStationNode() {
+	UtilityNode node;
+	node.port(UtilityType::Power) = ResourcePort::Consumer(70.0f, 35.0f, 15.0f);
+	node.port(UtilityType::Water) = ResourcePort::Consumer(100.0f, 50.0f, 25.0f);
+	node.conductsPower = true;
+	node.requiresRoad = true;
+	node.providesFireCoverage = true;
+	node.fireCoverageRadius = 10.0f;
+	node.department = BudgetDept::Fire;
+	node.monthlyCost = 60.0f;
+	node.emitters.push_back({ServiceType::Crime, -0.10f, 6.0f});
+	node.emitters.push_back({ServiceType::Health, 0.08f, 8.0f});
+	node.emitters.push_back({ServiceType::LandValue, 0.06f, 5.0f});
+	return node;
+}
+
+UtilityNode makeClinicNode() {
+	UtilityNode node;
+	node.port(UtilityType::Power) = ResourcePort::Consumer(90.0f, 45.0f, 20.0f);
+	node.port(UtilityType::Water) = ResourcePort::Consumer(80.0f, 40.0f, 20.0f);
+	node.conductsPower = true;
+	node.requiresRoad = true;
+	node.department = BudgetDept::Health;
+	node.monthlyCost = 55.0f;
+	node.emitters.push_back({ServiceType::Health, 0.40f, 10.0f});
+	node.emitters.push_back({ServiceType::LandValue, 0.10f, 6.0f});
+	return node;
+}
+
+UtilityNode makeSchoolNode() {
+	UtilityNode node;
+	node.port(UtilityType::Power) = ResourcePort::Consumer(110.0f, 55.0f, 20.0f);
+	node.port(UtilityType::Water) = ResourcePort::Consumer(90.0f, 45.0f, 20.0f);
+	node.conductsPower = true;
+	node.requiresRoad = true;
+	node.department = BudgetDept::Education;
+	node.monthlyCost = 65.0f;
+	node.emitters.push_back({ServiceType::Education, 0.45f, 12.0f});
+	node.emitters.push_back({ServiceType::Crime, -0.12f, 8.0f});
+	node.emitters.push_back({ServiceType::LandValue, 0.15f, 8.0f});
+	return node;
+}
+
+UtilityNode makeParkNode() {
+	UtilityNode node;
+	node.department = BudgetDept::Parks;
+	node.monthlyCost = 5.0f;
+	node.emitters.push_back({ServiceType::LandValue, 0.28f, 6.0f});
+	node.emitters.push_back({ServiceType::Pollution, -0.22f, 6.0f});
+	node.emitters.push_back({ServiceType::Health, 0.12f, 5.0f});
 	return node;
 }
 
@@ -253,6 +328,7 @@ bool tileBase::stale(tileEvent e) {
 tile::tile(sprite tex, bool add, const char *tileName) : tex(tex) {
 	name = tileName;
 	resizable = add; // Terrain tiles (grass, sand, water) allow bulk area placement
+	buildCost = add ? 10 : 0;
 	registry.addInstance(this);
 	if (add)
 		registry.addPlaceable(this);
@@ -328,13 +404,14 @@ void tileable::render(tileEvent e) {
 }
 
 plop::plop(sprite *tex, int plop_width, int plop_height, bool placeable,
-           const char *plopName, UtilityNode node, bool allowResize)
+           const char *plopName, UtilityNode node, bool allowResize, int cost)
 	: defaultSize(0, 0, plop_width, plop_height),
 	  size(0, 0, plop_width, plop_height),
 	  tex(tex),
 	  utility(std::move(node)) {
 	name = plopName;
 	resizable = allowResize;
+	buildCost = cost;
 	registry.addInstance(this);
 	if (placeable)
 		registry.addPlaceable(this);
@@ -723,6 +800,18 @@ zone_tile::zone_tile(ZoneType type, const char *zoneName)
 	resizable = true;
 }
 
+int zone_tile::getBuildCost() const {
+	switch (selectedZoneDensity) {
+		case ZoneDensity::Low:
+			return 10;
+		case ZoneDensity::Medium:
+			return 20;
+		case ZoneDensity::High:
+			return 35;
+	}
+	return 10;
+}
+
 void zone_tile::copyState(tilePartial *tp) {
 	if (!tp)
 		return;
@@ -804,21 +893,27 @@ zone_tile res_zone_tile(ZoneType::Residential, "Residential Zone");
 zone_tile com_zone_tile(ZoneType::Commercial, "Commercial Zone");
 zone_tile ind_zone_tile(ZoneType::Industrial, "Industrial Zone");
 
-plop power_plant_plop(&power_plant_sprite, 2, 2, true, "Power Plant", makePowerPlantNode());
-plop power_line_plop(&power_line_sprite, 1, 1, true, "Power Line", makePowerLineNode());
-plop water_tower_plop(&water_tower_sprite, 1, 1, true, "Water Tower", makeWaterTowerNode());
-plop water_well_plop(&water_well_sprite, 1, 1, true, "Water Well", makeWaterWellNode());
-plop water_pump_large_plop(&large_water_pump_sprite, 2, 1, true, "Large Water Pump", makeLargeWaterPumpNode());
+plop power_plant_plop(&power_plant_sprite, 2, 2, true, "Power Plant", makePowerPlantNode(), false, 1500);
+plop power_line_plop(&power_line_sprite, 1, 1, true, "Power Line", makePowerLineNode(), false, 15);
+plop water_tower_plop(&water_tower_sprite, 1, 1, true, "Water Tower", makeWaterTowerNode(), false, 300);
+plop water_well_plop(&water_well_sprite, 1, 1, true, "Water Well", makeWaterWellNode(), false, 120);
+plop water_pump_large_plop(&large_water_pump_sprite, 2, 1, true, "Large Water Pump", makeLargeWaterPumpNode(), false, 1200);
 
-traffic_plop road_plop(&road_con_tex_sprite, 1, 1, 1, true, "Road", makeRoadNode());
-traffic_plop street_plop(&street_con_tex_sprite, 1, 1, 1, true, "Street", makeRoadNode());
-plop_connecting pool_plop(&pool_con_tex_sprite, true, "Pool", makePoolNode(), true);
+plop police_station_plop(&police_station_sprite, 2, 1, true, "Police Station", makePoliceStationNode(), false, 500);
+plop fire_station_plop(&fire_station_sprite, 2, 1, true, "Fire Station", makeFireStationNode(), false, 500);
+plop clinic_plop(&clinic_sprite, 1, 1, true, "Clinic", makeClinicNode(), false, 450);
+plop school_plop(&school_sprite, 2, 2, true, "School", makeSchoolNode(), false, 550);
+plop park_plop(&park_sprite, 1, 1, true, "Park", makeParkNode(), true, 80);
 
-plop tall_building_plop(&tall_building_sprite, 1, 1, true, "Tall Building", makeBuildingNode(800.0f, 400.0f, 0.08f));
-plop building1_plop(&building1_sprite, 1, 1, true, "Small Building", makeBuildingNode(400.0f, 200.0f, 0.05f));
-plop building2_plop(&building2_sprite, 2, 1, true, "Wide Building", makeBuildingNode(300.0f, 150.0f, 0.05f));
-plop building3_plop(&building3_sprite, 2, 2, true, "Large Building", makeBuildingNode(600.0f, 350.0f, 0.08f));
-plop building4_plop(&building4_sprite, 1, 1, true, "Mid Building", makeBuildingNode(200.0f, 100.0f, 0.05f));
+traffic_plop road_plop(&road_con_tex_sprite, 1, 1, 1, true, "Road", makeRoadNode(1.0f), 10);
+traffic_plop street_plop(&street_con_tex_sprite, 1, 1, 1, true, "Street", makeRoadNode(0.5f), 5);
+plop_connecting pool_plop(&pool_con_tex_sprite, true, "Pool", makePoolNode(), true, 60);
+
+plop tall_building_plop(&tall_building_sprite, 1, 1, true, "Tall Building", makeBuildingNode(800.0f, 400.0f, 0.08f), false, 400);
+plop building1_plop(&building1_sprite, 1, 1, true, "Small Building", makeBuildingNode(400.0f, 200.0f, 0.05f), false, 150);
+plop building2_plop(&building2_sprite, 2, 1, true, "Wide Building", makeBuildingNode(300.0f, 150.0f, 0.05f), false, 250);
+plop building3_plop(&building3_sprite, 2, 2, true, "Large Building", makeBuildingNode(600.0f, 350.0f, 0.08f), false, 350);
+plop building4_plop(&building4_sprite, 1, 1, true, "Mid Building", makeBuildingNode(200.0f, 100.0f, 0.05f), false, 180);
 
 tilePartial partially_garbage;
 

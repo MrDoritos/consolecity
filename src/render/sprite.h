@@ -281,6 +281,13 @@ extern procedural_sprite ind_low_1x1_sprite;
 extern procedural_sprite ind_med_2x1_sprite;
 extern procedural_sprite ind_high_2x2_sprite;
 
+// Core civic service building placeholders (swappable 1-for-1 with future textures.png art)
+extern procedural_sprite police_station_sprite;
+extern procedural_sprite fire_station_sprite;
+extern procedural_sprite clinic_sprite;
+extern procedural_sprite school_sprite;
+extern procedural_sprite park_sprite;
+
 extern sprite tall_building_sprite;
 extern sprite building1_sprite;
 extern sprite building2_sprite;

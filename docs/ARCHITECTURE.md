@@ -1,6 +1,6 @@
 # ConsoleCity Architecture & Codebase Analysis
 
-Snapshot of the `consolecity` codebase on branch `dev` after Phase 4 simulation & utility networks.
+Snapshot of the `consolecity` codebase on branch `dev` through Phase 5 (Milestones 5.1 & 5.2: Zoning, Growth, Economy & Civic Services).
 
 ---
 
@@ -27,6 +27,7 @@ consolecity/
 │   │   ├── sim_clock.h/.cpp          # Real-time delta-time SimClock (pause, 1x/2x/4x, Y/M/D)
 │   │   ├── utility.h                 # Value-typed ResourcePort, ServiceEmitter, UtilityNode
 │   │   ├── building_profile.h        # Value-typed BuildingProfile + Phase 6 stochastic trait hooks
+│   │   ├── economy.h/.cpp            # EconomyMode (Sandbox/Minimal/FullFinance), taxes, funding, bonds
 │   │   ├── zone_growth.h/.cpp        # ZonedBuildingDef catalog, lot growth/consolidation/RCI loop
 │   │   └── simulation.h/.cpp         # Simulation, CityStats, ServiceFieldGrid, network solvers
 │   ├── world/
@@ -150,7 +151,8 @@ tileEventHandler
   1. `updateRoadConnectivity()`: Marks tiles within Manhattan distance 2 of roads/streets and evaluates building `roadConnected`.
   2. `updatePowerNetworks()`: SimCity-style hybrid grid — iterative BFS over contiguous power-conducting plops plus radius-5 pylon-to-pylon transmission hops (`powerTransmitRadius`, with overhead link lines rendered in `Power` overlay) using **even distribution** and storage buffering.
   3. `updateWaterNetworks()`: Iterative BFS over `UNDERGROUND_WATER_PIPE` components; pumps with `requiresPowerForWater` scale output by `powerRatio`; distributes **first-come-first-serve** sorted by distance from producers, updates `tilePartial::setWater()` coverage radius.
-  4. `updateServiceFields()`: Evaluates radial `Pollution`, `Crime`, `Health`, `Education`, and `LandValue` into `ServiceFieldGrid` and updates live `CityStats`.
+  4. `updateServiceFields()`: Evaluates radial `Pollution`, `Crime`, `Health`, `Education`, and `LandValue` into `ServiceFieldGrid` (scaling civic emitters for Police Station, Fire Station, Clinic, School, and Park by department funding and utility readiness, applying dry-tile fire hazard penalties mitigated by Fire Station coverage) and updates live `CityStats`.
+  5. `EconomyState` (`src/sim/economy.h/.cpp`): Supports `EconomyMode::Sandbox` (default, free builds), `Minimal` (cash + build/demolish costs + taxes + upkeep), and `FullFinance` (+ per-R/C/I tax rates, department funding sliders `0..1.5`, municipal bonds/loans, and bankruptcy/bailout). Monthly ticks compute `MonthlyLedger`, apply tax-rate demand modifiers to R/C/I growth, and scale department effectiveness.
 - **Overlays & Status Icons (`src/ui/display.cpp`)**:
   - `OverlayView` (`u` key) cycles `Normal` → `Water` → `Power` → `Services` using procedural placeholder sprites (`power_plant_sprite`, powered/unpowered and service-heat diamonds).
   - `displayWarnings()` renders pulsing `no_power_sprite` `(7, 0)`, `no_water_sprite` `(6, 0)`, and `no_road_sprite` `(6, 1)` icons above underserved buildings in `Normal` view.
@@ -161,7 +163,8 @@ tileEventHandler
 
 ## 3. Remaining Technical Debt & Next Focus Areas
 
-Phases 1–4 are complete. Remaining work tracked in [docs/PLAN.md](docs/PLAN.md):
+Phases 1–4 and Phase 5 Milestones 5.1–5.2 are complete. Remaining work tracked in [docs/PLAN.md](docs/PLAN.md) and [docs/DESIGN.md](docs/DESIGN.md):
 
-1. **Gameplay Loop, Economy & Persistence (Phase 5)**: R/C/I zoning & building growth stages, city treasury/budget & upkeep (`UtilityNode::monthlyCost`), save/load serialization, and tool category / help UI.
-2. **Future Art & Multi-Backend Polish**: Replace procedural placeholder sprites (`power_plant_sprite` and overlay tiles) once dedicated `textures.png` art is ready; optional future `IRenderer`/OpenGL backend once gameplay loops mature.
+1. **Categorized Terminal UI, Menu Mouse & Save/Load (Phase 5 Milestones 5.3–5.4)**: Categorized toolbar, persistent HUD, opt-in menu mouse support, Query/Budget/Help/Game Menu panels, and versioned human-readable `.city` save/load.
+2. **Stochastic Society & Commodity Graph (Phase 6)**: Per-building stochastic citizen/firm distributions, corporate competition, and full `City.txt` commodity production & regional market.
+3. **Future Art & Multi-Backend Polish**: Replace procedural placeholder sprites once dedicated `textures.png` art is ready; optional future `IRenderer`/OpenGL backend once gameplay loops mature.

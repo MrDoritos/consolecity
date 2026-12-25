@@ -290,38 +290,60 @@ void displayStats() {
 void displayDate() {
 	const SimClock &clk = simulation.clock;
 	const CityStats &st = simulation.stats;
-	char buf[96];
-	if (overlayView != OverlayView::Normal) {
-		snprintf(buf, sizeof(buf), "[%s] Pop:%i Y%i M%i/D%i [%s]",
-		         overlayViewName(overlayView), st.population, clk.year, clk.month, clk.day, clk.speedLabel());
+	const EconomyState &econ = simulation.economy;
+	char buf[140];
+	char econBuf[48];
+	if (econ.isFinanceEnabled()) {
+		long long cash = static_cast<long long>(std::llround(econ.treasury));
+		long long net = static_cast<long long>(std::llround(econ.lastLedger.netCashflow()));
+		if (econ.bankrupt) {
+			snprintf(econBuf, sizeof(econBuf), "[BANKRUPT $%lld]", cash);
+		} else {
+			snprintf(econBuf, sizeof(econBuf), "$%lld (%+lld)", cash, net);
+		}
 	} else {
-		snprintf(buf, sizeof(buf), "Pop:%i Y%i M%i/D%i [%s]",
-		         st.population, clk.year, clk.month, clk.day, clk.speedLabel());
+		snprintf(econBuf, sizeof(econBuf), "[%s]", economyModeName(econ.mode));
+	}
+
+	if (overlayView != OverlayView::Normal) {
+		snprintf(buf, sizeof(buf), "[%s] %s Pop:%i Y%i M%i/D%i [%s]",
+		         overlayViewName(overlayView), econBuf, st.population,
+		         clk.year, clk.month, clk.day, clk.speedLabel());
+	} else {
+		snprintf(buf, sizeof(buf), "%s Pop:%i Y%i M%i/D%i [%s]",
+		         econBuf, st.population, clk.year, clk.month, clk.day, clk.speedLabel());
 	}
 	int x = std::max(0, adv::width - 4 - static_cast<int>(strlen(buf)));
 	adv::write(x, 0, buf);
 
 	if (placementMode && adv::height > 1) {
-		const char *toolName = (overlayView == OverlayView::Water)
+		bool pipeMode = (overlayView == OverlayView::Water);
+		const char *toolName = pipeMode
 			                       ? "Water Pipe"
 			                       : (tileSelector.selected.parent ? tileSelector.selected.parent->name : "None");
 		sizei s = tileSelector.selected.size;
-		char toolBuf[160];
-		bool isZoneTool = (overlayView != OverlayView::Water &&
+		char costBuf[32] = "";
+		if (econ.isFinanceEnabled()) {
+			double cost = game.estimatePlacementCost(s, tileSelector.selected.parent, pipeMode);
+			snprintf(costBuf, sizeof(costBuf), " $%.0f%s", cost, econ.canAfford(cost) ? "" : "!");
+		}
+
+		char toolBuf[192];
+		bool isZoneTool = (!pipeMode &&
 		                   tileSelector.selected.parent != nullptr &&
 		                   tileSelector.selected.parent->getZoneType() != ZoneType::None);
 		if (isZoneTool) {
 			bool autoRoads = (s.width >= 5 || s.height >= 5);
 			snprintf(toolBuf, sizeof(toolBuf),
-			         "Place: %s [%s] (%ix%i%s) [1/2:tool 3:density WASD:resize z:place x:clear]",
+			         "Place: %s [%s] (%ix%i%s)%s [1/2:tool 3:density WASD:resize z:place x:clear]",
 			         toolName, zoneDensityName(selectedZoneDensity), s.width, s.height,
-			         autoRoads ? " +roads" : "");
+			         autoRoads ? " +roads" : "", costBuf);
 		} else if (tileSelector.canResize()) {
-			snprintf(toolBuf, sizeof(toolBuf), "Place: %s (%ix%i) [1/2:tool WASD:resize z:place x:clear]",
-			         toolName, s.width, s.height);
+			snprintf(toolBuf, sizeof(toolBuf), "Place: %s (%ix%i)%s [1/2:tool WASD:resize z:place x:clear]",
+			         toolName, s.width, s.height, costBuf);
 		} else {
-			snprintf(toolBuf, sizeof(toolBuf), "Place: %s (%ix%i) [1/2:tool z:place x:clear]",
-			         toolName, s.width, s.height);
+			snprintf(toolBuf, sizeof(toolBuf), "Place: %s (%ix%i)%s [1/2:tool z:place x:clear]",
+			         toolName, s.width, s.height, costBuf);
 		}
 		adv::write(0, adv::height - 1, toolBuf);
 	}
@@ -354,6 +376,12 @@ void displayInfo() {
 	printSize("visibleTiles", mainCamera.visibleTileBounds(game.getMapSize(), 3));
 	printStr("overlayView", overlayViewName(overlayView));
 	printStr("simSpeed", clk.speedLabel());
+	printStr("econMode", economyModeName(simulation.economy.mode));
+	printVar("treasury", static_cast<float>(simulation.economy.treasury));
+	printVar("netCashflow", static_cast<float>(simulation.economy.lastLedger.netCashflow()));
+	printVar("taxIncome", static_cast<float>(simulation.economy.lastLedger.totalIncome()));
+	printVar("upkeepTotal", static_cast<float>(simulation.economy.lastLedger.totalExpenses()));
+	printVar("debt", static_cast<float>(simulation.economy.totalDebt()));
 	printStr("selectedTool", tileSelector.selected.parent ? tileSelector.selected.parent->name : "None");
 	printSize("selectorXYWH", tileSelector.selected.size);
 	printVar("powerSupply", st.power.supply);

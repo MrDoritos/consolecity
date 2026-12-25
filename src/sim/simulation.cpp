@@ -129,9 +129,11 @@ void ServiceFieldGrid::addRadial(ServiceType type, posi center, float radius, fl
 }
 
 void Simulation::reset(sizei mapSize) {
+	EconomyMode keepMode = economy.mode;
 	clock.reset();
 	stats.reset();
 	services.resize(mapSize.width, mapSize.height);
+	economy.reset(keepMode);
 	powerLinks.clear();
 }
 
@@ -141,6 +143,7 @@ ClockTickResult Simulation::update(float dtSeconds) {
 	if (tick.monthChanged()) {
 		stepZoneGrowth(true);
 		runFullUpdate();
+		economy.stepMonthly();
 		graphicsUpdate = true;
 	} else if (tick.dayChanged()) {
 		if (advanceConstruction(0.35f) > 0) {
@@ -159,6 +162,7 @@ void Simulation::runFullUpdate() {
 	if (!tileMap)
 		return;
 
+	economy.applyDepartmentFunding();
 	updateRoadConnectivity();
 	updatePowerNetworks();
 	updateWaterNetworks();
@@ -618,13 +622,55 @@ void Simulation::updateServiceFields() {
 	std::vector<plop *> allPlops = collectUniqueMapPlops();
 	int servicedCount = 0;
 
+	// Collect active fire station coverage zones
+	std::vector<std::pair<posi, float>> fireZones;
+	for (plop *p : allPlops) {
+		if (p->utility.providesFireCoverage && p->utility.powered && p->utility.roadConnected) {
+			float scale = std::clamp(p->utility.funding * p->utility.efficiency, 0.0f, 1.5f);
+			if (scale > 0.05f) {
+				fireZones.push_back({p->size.center(), p->utility.fireCoverageRadius * std::min(1.25f, scale)});
+			}
+		}
+	}
+
+	auto isFireCovered = [&](posi c) -> bool {
+		for (const auto &fz : fireZones) {
+			float dx = static_cast<float>(c.x - fz.first.x);
+			float dy = static_cast<float>(c.y - fz.first.y);
+			if (dx * dx + dy * dy <= fz.second * fz.second)
+				return true;
+		}
+		return false;
+	};
+
 	for (plop *p : allPlops) {
 		posi center = p->size.center();
-		for (const ServiceEmitter &em : p->utility.emitters) {
-			services.addRadial(em.type, center, em.radius, em.strength);
+
+		// Active civic buildings (Police/Fire/Clinic/School) scale with funding and require power + road
+		bool isCivicDept = (p->utility.department == BudgetDept::Police ||
+		                    p->utility.department == BudgetDept::Fire ||
+		                    p->utility.department == BudgetDept::Health ||
+		                    p->utility.department == BudgetDept::Education);
+		bool isParksDept = (p->utility.department == BudgetDept::Parks);
+
+		float emitterScale = 1.0f;
+		if (isCivicDept) {
+			if (!p->utility.powered || !p->utility.roadConnected) {
+				emitterScale = 0.0f;
+			} else {
+				emitterScale = std::clamp(p->utility.funding * p->utility.efficiency, 0.0f, 1.5f);
+			}
+		} else if (isParksDept) {
+			emitterScale = std::clamp(p->utility.funding * p->utility.efficiency, 0.2f, 1.5f);
 		}
 
-		// Utility shortages slightly depress local land value & health
+		if (emitterScale > 0.0f) {
+			for (const ServiceEmitter &em : p->utility.emitters) {
+				services.addRadial(em.type, center, em.radius, em.strength * emitterScale);
+			}
+		}
+
+		// Utility shortages depress local land value, health, and (dry-tile fire risk per City.txt) safety
 		if (p->utility.requiresRoad) {
 			servicedCount++;
 			if (!p->utility.powered) {
@@ -633,6 +679,9 @@ void Simulation::updateServiceFields() {
 			if (!p->utility.watered) {
 				services.addRadial(ServiceType::Health, center, 3.0f, -0.20f);
 				services.addRadial(ServiceType::LandValue, center, 3.0f, -0.15f);
+				if (!isFireCovered(center)) {
+					services.addRadial(ServiceType::Crime, center, 3.0f, 0.12f); // Elevated dry-tile hazard
+				}
 			}
 			if (!p->utility.roadConnected) {
 				services.addRadial(ServiceType::LandValue, center, 2.0f, -0.10f);

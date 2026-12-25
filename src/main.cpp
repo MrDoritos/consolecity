@@ -137,26 +137,36 @@ int wmain() {
 				case 'A':
 					handledPlacementKey = tileSelector.resizeBy(-1, 0);
 					break;
-				case 'z':
-					if (overlayView == OverlayView::Water) {
-						posi p = tileSelector.selected.size.start();
-						if (game.isInBounds(p))
-							water_pipe_tile.onPlaceEvent(getComplete(p));
-					} else {
-						game.place(tileSelector.selected.size, tileSelector.selected.parent);
+				case 'z': {
+					bool pipeMode = (overlayView == OverlayView::Water);
+					double cost = game.estimatePlacementCost(tileSelector.selected.size, tileSelector.selected.parent, pipeMode);
+					if (simulation.economy.spend(cost)) {
+						if (pipeMode) {
+							posi p = tileSelector.selected.size.start();
+							if (game.isInBounds(p))
+								water_pipe_tile.onPlaceEvent(getComplete(p));
+						} else {
+							game.place(tileSelector.selected.size, tileSelector.selected.parent);
+						}
+						simulation.runFullUpdate();
 					}
-					simulation.runFullUpdate();
 					break;
-				case 'x':
-					if (overlayView == OverlayView::Water) {
-						posi p = tileSelector.selected.size.start();
-						if (game.isInBounds(p))
-							water_pipe_tile.onDestroyEvent(getComplete(p));
-					} else {
-						game.destroy(tileSelector.selected.size);
+				}
+				case 'x': {
+					bool pipeMode = (overlayView == OverlayView::Water);
+					double cost = game.estimateBulldozeCost(tileSelector.selected.size, pipeMode);
+					if (simulation.economy.spend(cost)) {
+						if (pipeMode) {
+							posi p = tileSelector.selected.size.start();
+							if (game.isInBounds(p))
+								water_pipe_tile.onDestroyEvent(getComplete(p));
+						} else {
+							game.destroy(tileSelector.selected.size);
+						}
+						simulation.runFullUpdate();
 					}
-					simulation.runFullUpdate();
 					break;
+				}
 				case '2':
 					tileSelector.next();
 					break;
@@ -277,6 +287,11 @@ int wmain() {
 			case 'k':
 				simulation.clock.skipMonth();
 				stepZoneGrowth(true);
+				simulation.runFullUpdate();
+				simulation.economy.stepMonthly();
+				break;
+			case 'm':
+				simulation.economy.cycleMode();
 				simulation.runFullUpdate();
 				break;
 			default:

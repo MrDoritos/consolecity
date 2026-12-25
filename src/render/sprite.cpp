@@ -712,6 +712,28 @@ void initPlaceholderSprites() {
 	                                    pixel(175, 125, 30, 255), pixel(235, 180, 45, 255),
 	                                    pixel(250, 200, 80, 255), false, true);
 
+	// Core civic buildings (Police, Fire, Clinic, School, Park)
+	police_station_sprite.initIsoBuilding(2, 1, 9, pixel(80, 90, 115, 255),
+	                                      pixel(215, 225, 240, 255), pixel(155, 170, 200, 255),
+	                                      pixel(35, 65, 175, 255), pixel(95, 165, 255, 255),
+	                                      pixel(125, 205, 255, 255));
+	fire_station_sprite.initIsoBuilding(2, 1, 9, pixel(95, 85, 85, 255),
+	                                    pixel(225, 75, 65, 255), pixel(165, 45, 40, 255),
+	                                    pixel(205, 40, 35, 255), pixel(250, 210, 75, 255),
+	                                    pixel(245, 235, 185, 255));
+	clinic_sprite.initIsoBuilding(1, 1, 8, pixel(105, 115, 120, 255),
+	                              pixel(235, 240, 245, 255), pixel(185, 195, 205, 255),
+	                              pixel(245, 245, 248, 255), pixel(220, 50, 55, 255),
+	                              pixel(140, 215, 240, 255));
+	school_sprite.initIsoBuilding(2, 2, 11, pixel(95, 120, 80, 255),
+	                              pixel(205, 125, 85, 255), pixel(155, 85, 55, 255),
+	                              pixel(180, 95, 65, 255), pixel(235, 215, 165, 255),
+	                              pixel(245, 235, 175, 255));
+	park_sprite.initIsoBuilding(1, 1, 3, pixel(45, 145, 55, 255),
+	                            pixel(35, 130, 45, 255), pixel(25, 105, 35, 255),
+	                            pixel(65, 195, 75, 255), pixel(100, 225, 115, 255),
+	                            pixel(115, 195, 245, 255));
+
 	initZoneSprites();
 }
 
@@ -791,6 +813,12 @@ procedural_sprite com_high_2x2_sprite(2, 3);
 procedural_sprite ind_low_1x1_sprite(1, 2);
 procedural_sprite ind_med_2x1_sprite(2, 2);
 procedural_sprite ind_high_2x2_sprite(2, 3);
+
+procedural_sprite police_station_sprite(2, 2);
+procedural_sprite fire_station_sprite(2, 2);
+procedural_sprite clinic_sprite(1, 2);
+procedural_sprite school_sprite(2, 3);
+procedural_sprite park_sprite(1, 2);
 
 sprite tall_building_sprite(5, 0, 1, 3);
 sprite building1_sprite(2, 3, 1, 1);

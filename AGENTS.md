@@ -29,6 +29,7 @@ Guidance for AI coding agents working on this repository.
 | `src/sim/sim_clock.h/.cpp` | Real-time delta-time `SimClock` (`1x`/`2x`/`4x`/paused, `year`/`month`/`day`, `skipMonth()`). |
 | `src/sim/utility.h` | Value-typed `ResourcePort`, `ServiceEmitter`, and `UtilityNode` (replaces legacy raw-pointer network classes). |
 | `src/sim/building_profile.h` | Value-typed `BuildingProfile` (zone tier, construction, abandonment, capacity/occupants, and Phase 6 stochastic trait hooks). |
+| `src/sim/economy.h/.cpp` | `EconomyMode` (`Sandbox`, `Minimal`, `FullFinance`), `BudgetDept`, `BondLoan`, `MonthlyLedger`, and `EconomyState` (treasury, R/C/I taxes, department funding, bonds, bankruptcy/bailout). |
 | `src/sim/zone_growth.h/.cpp` | Swappable `ZonedBuildingDef` catalog, probabilistic lot spawning, Med/High `2×1`/`2×2` consolidation, construction progression, abandonment/recovery, and R/C/I demand feedback. |
 | `src/sim/simulation.h/.cpp` | `Simulation` (`simulation`), `CityStats`, `ServiceFieldGrid`, and dependency-ordered passes (`Road` → `Power` → `Water` → `Services` → `RCI`). |
 | `src/world/tile_data.h` | `EVENT`/`FLAG` enums, `OverlayView` (`Normal`/`Water`/`Power`/`Services`), and `tilePartial` cell state. |
@@ -113,13 +114,13 @@ ctest --test-dir build/cmake --output-on-failure
    - **`instance_registry registry`**: Tracks instances with an $O(1)$ `instanceById` lookup map and a `placeable` prototype list.
 4. **Simulation (`src/sim/`)**:
    - `SimClock` advances `year`/`month`/`day` from real frame `dtSeconds` (`Space` pause, `-`/`=` speed `1x`/`2x`/`4x`, `k` skip month).
-   - `Simulation::runFullUpdate()` runs dependency-ordered passes: **Road connectivity** (within 2 tiles) → **Power** (SimCity-style hybrid grid over adjacent plops & power lines, even distribution) → **Water** (underground pipe BFS, power-dependent pumps, FCFS by distance, service radius) → **Service fields** (radial pollution/crime/health/education/land value aggregated into `CityStats`).
+   - `Simulation::runFullUpdate()` runs dependency-ordered passes: **Road connectivity** (within 2 tiles) → **Power** (SimCity-style hybrid grid over adjacent plops & power lines, even distribution) → **Water** (underground pipe BFS, power-dependent pumps, FCFS by distance, service radius) → **Services** (funding-scaled civic emitters for Police, Fire, Clinic, School, Park, dry-tile fire hazard mitigation, radial pollution/crime/health/education/land value aggregated into `CityStats`) → **R/C/I Growth & Economy** (`EconomyState` monthly tax revenue, upkeep, bond interest, and tax-rate demand modifiers).
 5. **Controls**:
    - Panning: Arrow keys or `w`/`a`/`s`/`d` (scale-aware, clamped to map bounds when not in placement mode).
    - Camera: `,` (zoom in), `.` (zoom out), `/` (reset zoom to 4), `c` (recenter on selector).
-   - Simulation: `Space` (pause/resume), `-` (slower / pause), `=` or `+` (faster up to `4x`), `k` (skip month).
+   - Simulation: `Space` (pause/resume), `-` (slower / pause), `=` or `+` (faster up to `4x`), `k` (skip month), `m` (cycle economy mode: `Sandbox` → `Minimal` → `FullFinance`).
    - Modes: `i` (placement mode), `u` (cycle overlays: Normal → Water → Power → Services), `o` (debug info overlay), `j` (stats/RCI bars), `l` (plops only), `0` (re-init map), `q`/`ESC` (quit).
-   - Placement mode (`i`): `w`/`a`/`s`/`d` move selector (clamped to map), `W`/`A`/`S`/`D` resize bulk-resizable tools (terrain, water, pools, R/C/I zones — fixed for pipes, utilities, roads, and buildings), `1`/`2` cycle placeables, `3` cycle zone density (`Low`/`Med`/`High`), `z` place (pipes in Water overlay; auto-generates streets on `w/h >= 5` zones), `x` destroy.
+   - Placement mode (`i`): `w`/`a`/`s`/`d` move selector (clamped to map), `W`/`A`/`S`/`D` resize bulk-resizable tools (terrain, water, pools, parks, R/C/I zones — fixed for pipes, utilities, roads, and buildings), `1`/`2` cycle placeables, `3` cycle zone density (`Low`/`Med`/`High`), `z` place (pipes in Water overlay; auto-generates streets on `w/h >= 5` zones), `x` destroy.
 
 ---
 
