@@ -158,7 +158,7 @@ ClockTickResult Simulation::update(float dtSeconds) {
 	return tick;
 }
 
-void Simulation::runFullUpdate() {
+void Simulation::runFullUpdate(bool advanceOccupants) {
 	if (!tileMap)
 		return;
 
@@ -167,7 +167,7 @@ void Simulation::runFullUpdate() {
 	updatePowerNetworks();
 	updateWaterNetworks();
 	updateServiceFields();
-	updateRciStatsAndDemand();
+	updateRciStatsAndDemand(advanceOccupants);
 }
 
 void Simulation::updateRoadConnectivity() {

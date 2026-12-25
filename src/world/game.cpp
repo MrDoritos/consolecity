@@ -309,7 +309,7 @@ void _game::shutdown() {
 	}
 }
 
-void _game::init(sizei mapsize) {
+void _game::initEmpty(sizei mapsize) {
 	srand(static_cast<unsigned int>(time(nullptr)));
 
 	tileSelector.reset();
@@ -341,6 +341,10 @@ void _game::init(sizei mapsize) {
 	}
 
 	simulation.reset(mapSize);
+}
+
+void _game::init(sizei mapsize) {
+	initEmpty(mapsize);
 
 	// Starter layout showcasing power plant -> spaced power pylons -> water towers -> buildings + road
 	if (isInBounds(sizei{9, 2, 2, 2})) game.place({9, 2, 2, 2}, &power_plant_plop);

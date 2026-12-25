@@ -29,6 +29,7 @@ constexpr int VK_LEFT = 260;
 constexpr int VK_RIGHT = 261;
 constexpr int VK_UP = 259;
 constexpr int VK_DOWN = 258;
+inline constexpr int KEY_F(int n) { return 264 + n; }
 
 inline bool HASKEY(int key, int expected) {
 	return key == expected;

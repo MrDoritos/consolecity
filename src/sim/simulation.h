@@ -88,8 +88,8 @@ struct Simulation {
 	// Advance real-time clock and execute scheduled simulation passes
 	ClockTickResult update(float dtSeconds);
 
-	// Full dependency-ordered pass: Road -> Power -> Water -> Services
-	void runFullUpdate();
+	// Full dependency-ordered pass: Road -> Power -> Water -> Services -> RCI
+	void runFullUpdate(bool advanceOccupants = true);
 
 	void updateRoadConnectivity();
 	void updatePowerNetworks();

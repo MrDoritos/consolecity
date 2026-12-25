@@ -25,6 +25,7 @@ CORE_SRCS := \
 	src/world/entities.cpp \
 	src/world/game.cpp \
 	src/world/zoning.cpp \
+	src/world/save_load.cpp \
 	src/ui/ui_state.cpp \
 	src/ui/display.cpp
 

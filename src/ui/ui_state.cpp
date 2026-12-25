@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
 
 #include "advancedConsole.h"
 #ifndef CONSOLECITY_HEADLESS_TEST
@@ -13,6 +14,7 @@
 #include "sim/simulation.h"
 #include "sim/zone_growth.h"
 #include "world/game.h"
+#include "world/save_load.h"
 
 UiState uiState;
 
@@ -359,9 +361,38 @@ void UiState::openPanel(UiPanel panel) {
 		menuCursor = 0;
 	} else if (panel == UiPanel::Budget) {
 		budgetCursor = std::clamp(budgetCursor, 0, kBudgetRowCount - 1);
+	} else if (panel == UiPanel::SaveLoad) {
+		refreshSaveEntries();
+		saveCursor = std::clamp(saveCursor, 0, std::max(0, static_cast<int>(saveEntries.size()) - 1));
 	}
 
 	graphicsUpdate = true;
+}
+
+void UiState::refreshSaveEntries() {
+	saveEntries = {"quicksave.city", "slot1.city", "slot2.city", "slot3.city"};
+	std::vector<std::string> found = listCitySaves("saves");
+	for (const std::string &name : found) {
+		if (std::find(saveEntries.begin(), saveEntries.end(), name) == saveEntries.end()) {
+			saveEntries.push_back(name);
+		}
+	}
+	saveCursor = std::clamp(saveCursor, 0, std::max(0, static_cast<int>(saveEntries.size()) - 1));
+}
+
+void UiState::setToast(const std::string &msg, float seconds) {
+	statusToast = msg;
+	statusToastTimer = seconds;
+}
+
+void UiState::tickToast(float dtSeconds) {
+	if (statusToastTimer > 0.0f) {
+		statusToastTimer -= dtSeconds;
+		if (statusToastTimer <= 0.0f) {
+			statusToastTimer = 0.0f;
+			statusToast.clear();
+		}
+	}
 }
 
 void UiState::closePanel() {
@@ -516,6 +547,91 @@ bool UiState::executeAction(UiAction action, int param1, int param2) {
 			return true;
 		}
 
+		case UiAction::QuickSave: {
+			SaveLoadResult res = saveCityToFile("saves/quicksave.city");
+			setToast(res.ok ? "Quick-saved saves/quicksave.city" : res.message);
+			if (activePanel == UiPanel::SaveLoad)
+				refreshSaveEntries();
+			graphicsUpdate = true;
+			return true;
+		}
+
+		case UiAction::QuickLoad: {
+			SaveLoadResult res = loadCityFromFile("saves/quicksave.city");
+			if (res.ok) {
+				if (activePanel != UiPanel::None)
+					closePanel();
+				syncSelectorToCurrentTool();
+				setToast("Loaded saves/quicksave.city");
+			} else {
+				setToast(res.message);
+			}
+			graphicsUpdate = true;
+			return true;
+		}
+
+		case UiAction::SaveSlot: {
+			if (param1 < 0 || param1 >= static_cast<int>(saveEntries.size()))
+				return false;
+			std::string path = "saves/" + saveEntries[static_cast<size_t>(param1)];
+			SaveLoadResult res = saveCityToFile(path);
+			setToast(res.ok ? ("Saved " + path) : res.message);
+			refreshSaveEntries();
+			graphicsUpdate = true;
+			return true;
+		}
+
+		case UiAction::LoadSlot: {
+			if (param1 < 0 || param1 >= static_cast<int>(saveEntries.size()))
+				return false;
+			std::string path = "saves/" + saveEntries[static_cast<size_t>(param1)];
+			SaveLoadResult res = loadCityFromFile(path);
+			if (res.ok) {
+				closePanel();
+				syncSelectorToCurrentTool();
+				setToast("Loaded " + path);
+			} else {
+				setToast(res.message);
+			}
+			graphicsUpdate = true;
+			return true;
+		}
+
+		case UiAction::DeleteSlot: {
+			if (param1 < 0 || param1 >= static_cast<int>(saveEntries.size()))
+				return false;
+			std::string path = "saves/" + saveEntries[static_cast<size_t>(param1)];
+			if (deleteCitySave(path)) {
+				setToast("Deleted " + path);
+			} else {
+				setToast("Nothing to delete: " + saveEntries[static_cast<size_t>(param1)]);
+			}
+			refreshSaveEntries();
+			graphicsUpdate = true;
+			return true;
+		}
+
+		case UiAction::SaveNewSlot: {
+			int idx = 1;
+			std::string name;
+			std::error_code ec;
+			while (idx < 1000) {
+				name = "city_" + std::to_string(idx) + ".city";
+				if (!std::filesystem::exists("saves/" + name, ec))
+					break;
+				idx++;
+			}
+			std::string path = "saves/" + name;
+			SaveLoadResult res = saveCityToFile(path);
+			setToast(res.ok ? ("Saved " + path) : res.message);
+			refreshSaveEntries();
+			auto it = std::find(saveEntries.begin(), saveEntries.end(), name);
+			if (it != saveEntries.end())
+				saveCursor = static_cast<int>(it - saveEntries.begin());
+			graphicsUpdate = true;
+			return true;
+		}
+
 		case UiAction::QuitGame:
 			quitRequested = true;
 			return true;
@@ -666,9 +782,61 @@ bool UiState::handlePanelKey(int key) {
 					case kMenuRowBudget: executeAction(UiAction::OpenPanel, static_cast<int>(UiPanel::Budget)); break;
 					case kMenuRowHelp: executeAction(UiAction::OpenPanel, static_cast<int>(UiPanel::Help)); break;
 					case kMenuRowNewCity: executeAction(UiAction::NewCity); break;
-					case kMenuRowSaveLoad: break; // Wired in Milestone 5.4
+					case kMenuRowSaveLoad: executeAction(UiAction::OpenPanel, static_cast<int>(UiPanel::SaveLoad)); break;
 					case kMenuRowQuit: executeAction(UiAction::QuitGame); break;
 				}
+				return true;
+			}
+			return true;
+		}
+
+		case UiPanel::SaveLoad: {
+			if (key == 'm') {
+				openPanel(UiPanel::GameMenu);
+				return true;
+			}
+			if (saveEntries.empty())
+				refreshSaveEntries();
+			int count = static_cast<int>(saveEntries.size());
+			if (key == VK_UP || key == 'w') {
+				if (count > 0)
+					saveCursor = (saveCursor + count - 1) % count;
+				return true;
+			}
+			if (key == VK_DOWN || key == 's') {
+				if (count > 0)
+					saveCursor = (saveCursor + 1) % count;
+				return true;
+			}
+			if (key == 'S' || key == 'W') {
+				return true;
+			}
+			if (key == 'n') {
+				executeAction(UiAction::SaveNewSlot);
+				return true;
+			}
+			if (key == 'd' && count > 0) {
+				executeAction(UiAction::DeleteSlot, saveCursor);
+				return true;
+			}
+			if (key == 'l' && count > 0) {
+				executeAction(UiAction::LoadSlot, saveCursor);
+				return true;
+			}
+			if (key == '\n' || key == '\r' || key == ' ') {
+				if (count > 0) {
+					std::string path = "saves/" + saveEntries[static_cast<size_t>(saveCursor)];
+					std::error_code ec;
+					if (std::filesystem::exists(path, ec))
+						executeAction(UiAction::LoadSlot, saveCursor);
+					else
+						executeAction(UiAction::SaveSlot, saveCursor);
+				}
+				return true;
+			}
+			if (key == 'e' || key == 'z') {
+				if (count > 0)
+					executeAction(UiAction::SaveSlot, saveCursor);
 				return true;
 			}
 			return true;
@@ -895,7 +1063,16 @@ void UiState::renderActivePanel() {
 		case UiPanel::Budget: renderBudgetPanel(); break;
 		case UiPanel::Help: renderHelpPanel(); break;
 		case UiPanel::GameMenu: renderGameMenuPanel(); break;
+		case UiPanel::SaveLoad: renderSaveLoadPanel(); break;
 		case UiPanel::None: break;
+	}
+
+	if (!statusToast.empty() && adv::height >= 4) {
+		int len = static_cast<int>(statusToast.size()) + 2;
+		int tx = std::max(0, adv::width - len - 1);
+		char tbuf[128];
+		snprintf(tbuf, sizeof(tbuf), " %s ", statusToast.c_str());
+		drawText(tx, 1, tbuf, kHudActive, adv::width);
 	}
 }
 
@@ -1180,6 +1357,7 @@ void UiState::renderHelpPanel() {
 	put("  Space / - / =   Pause / slower / faster (1x, 2x, 4x)  k:+1mo");
 	put("  u               Cycle overlays: Normal->Water->Power->Services");
 	put("  ? / b / h / m   Query / Budget / Help / Game Menu (or Esc)");
+	put("  F5 / F9         Quick Save / Quick Load (saves/quicksave.city)");
 	put("  j / o / l / q   Stats bars / Debug info / Plops only / Quit");
 	put("Mouse clicks work on Top HUD, Toolbar & Panels (map is keyboard).", kHudAccent);
 }
@@ -1213,7 +1391,7 @@ void UiState::renderGameMenuPanel() {
 		{"Budget & Finances (b)", UiAction::OpenPanel, static_cast<int>(UiPanel::Budget), kPanelBg},
 		{"Help & Controls (h)", UiAction::OpenPanel, static_cast<int>(UiPanel::Help), kPanelBg},
 		{"New City (Reset Map)", UiAction::NewCity, 0, kHudWarn},
-		{"Save / Load City (Milestone 5.4)", UiAction::None, 0, kPanelDim},
+		{"Save / Load City (.city)", UiAction::OpenPanel, static_cast<int>(UiPanel::SaveLoad), kHudAccent},
 		{"Quit to Terminal", UiAction::QuitGame, 0, kHudDanger},
 	};
 
@@ -1230,5 +1408,62 @@ void UiState::renderGameMenuPanel() {
 
 	if (y + h - 2 >= y + 2) {
 		drawText(x + 2, y + h - 2, "Up/Dn:choose  Enter/Click:select  Esc:back", kHudAccent, maxX);
+	}
+}
+
+void UiState::renderSaveLoadPanel() {
+	if (adv::width < 46 || adv::height < 12)
+		return;
+
+	if (saveEntries.empty())
+		refreshSaveEntries();
+
+	int w = std::min(62, adv::width - 2);
+	int visibleSlots = std::clamp(static_cast<int>(saveEntries.size()), 4, std::max(4, adv::height - 10));
+	int h = std::min(visibleSlots + 6, adv::height - 3);
+	int x = (adv::width - w) / 2;
+	int y = std::max(1, (adv::height - 2 - h) / 2);
+	int maxX = x + w - 1;
+
+	hitboxes.push_back(UiHitbox{x, y, w, h, UiAction::None, 0, 0});
+	drawPanelBox(x, y, w, h, "Save / Load City (saves/*.city)");
+	drawButton(hitboxes, x + w - 4, y, "[X]", kHudDanger, UiAction::ClosePanel);
+
+	// Top action row
+	int bx = x + 2;
+	bx += drawButton(hitboxes, bx, y + 1, "[+ New Save]", kHudGood, UiAction::SaveNewSlot, 0, 0, maxX) + 2;
+	bx += drawButton(hitboxes, bx, y + 1, "[Back to Menu]", kHudAccent,
+	                 UiAction::OpenPanel, static_cast<int>(UiPanel::GameMenu), 0, maxX);
+
+	drawHLine(x + 1, y + 2, w - 2, kPanelBorder);
+
+	int maxRows = h - 5;
+	int scrollStart = 0;
+	if (saveCursor >= maxRows)
+		scrollStart = saveCursor - maxRows + 1;
+
+	for (int i = 0; i < maxRows && (scrollStart + i) < static_cast<int>(saveEntries.size()); i++) {
+		int idx = scrollStart + i;
+		int r = y + 3 + i;
+		const std::string &name = saveEntries[static_cast<size_t>(idx)];
+		std::string fullPath = "saves/" + name;
+		std::error_code ec;
+		bool exists = std::filesystem::exists(fullPath, ec);
+		bool sel = (idx == saveCursor);
+
+		char line[64];
+		snprintf(line, sizeof(line), "%c %-24s %s", sel ? '>' : ' ', name.c_str(), exists ? "saved" : "empty");
+		drawText(x + 2, r, line, sel ? kPanelSelected : (exists ? kPanelBg : kPanelDim), maxX - 20);
+
+		int btnX = x + w - 20;
+		btnX += drawButton(hitboxes, btnX, r, "[Save]", kHudGood, UiAction::SaveSlot, idx, 0, maxX) + 1;
+		btnX += drawButton(hitboxes, btnX, r, "[Load]", exists ? kHudAccent : kPanelDim,
+		                   exists ? UiAction::LoadSlot : UiAction::None, idx, 0, maxX) + 1;
+		drawButton(hitboxes, btnX, r, "[Del]", exists ? kHudDanger : kPanelDim,
+		           exists ? UiAction::DeleteSlot : UiAction::None, idx, 0, maxX);
+	}
+
+	if (y + h - 2 >= y + 3) {
+		drawText(x + 2, y + h - 2, "Up/Dn:slot  Enter:load/save  z:save  l:load  d:del  n:new", kHudAccent, maxX);
 	}
 }

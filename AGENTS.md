@@ -36,6 +36,7 @@ Guidance for AI coding agents working on this repository.
 | `src/world/entities.h/.cpp` | `piece`, `tileComplete`, `tileEvent`, `instance_registry` ($O(1)$ ID map), `tileBase`/`tile`/`plop` hierarchy (with embedded `UtilityNode`), `selector`, and prototypes. |
 | `src/world/game.h/.cpp` | `util` loops, `_game` (`init`, `place`, `destroy`, `fireEvent`, `shutdown`), and tile accessors. |
 | `src/world/zoning.h/.cpp` | Zone placement planner (`planZonePlacement()` auto-streets on `w/h >= 5`) and road-facing solver (`computeZoneFacing()`, `updateAllZoneFacings()`). |
+| `src/world/save_load.h/.cpp` | Versioned human-readable `.city` save/load serializer (RLE tiles, canonical plop keys, zoned building/stochastic profiles, clock, camera, economy) and `saves/` directory helpers. |
 | `src/ui/ui_state.h/.cpp` | Categorized toolbar (`Zones`/`Roads`/`Power`/`Water`/`Civics`/`Terrain`/`Bulldoze`), persistent top/bottom HUD, hitbox-based menu/toolbar mouse clicks, and interactive panels (`Query`, `Budget`, `Help`, `GameMenu`). |
 | `src/ui/display.h/.cpp` | `displayTileMap()`, `displayWarnings()`, `displayStats()`, `displayInfo()`, `displayEdges()`, and `display()` (delegating HUD/toolbar/panels to `uiState`). |
 | `src/main.cpp` | `cleanupexit()` and `wmain()` entry point, input handling, and simulation loop. |
@@ -54,7 +55,7 @@ Guidance for AI coding agents working on this repository.
 ### Local / Ignored Directories & Artifacts (Do Not Commit)
 - `.old/` — Archived earlier prototypes (`consolecity.cpp`, `consolecity2.cpp`, `network_example.cpp`, old binaries/callgrind dumps). Reference only.
 - `.vscode/` — Local editor config/tasks.
-- `build/`, `consolecity`, `consolecity_debug`, `consolecity_palette`, `*.o`, `log.txt`, `*.log`, `callgrind.out.*`, `perf.data` — Build, runtime log, and profiling outputs.
+- `build/`, `saves/`, `consolecity`, `consolecity_debug`, `consolecity_palette`, `*.o`, `log.txt`, `*.log`, `callgrind.out.*`, `perf.data` — Build, runtime save, log, and profiling outputs.
 
 ---
 
@@ -119,7 +120,8 @@ ctest --test-dir build/cmake --output-on-failure
 5. **Controls**:
    - Panning & Camera: Arrow keys (or `w`/`a`/`s`/`d` outside Build/Query), `,` (zoom in), `.` (zoom out), `/` (reset zoom to 4), `c` (recenter on selector).
    - Categorized Build Toolbar: `1`–`7` select category (`Zones`, `Roads`, `Power`, `Water`, `Civics`, `Terrain`, `Bulldoze` — press again to cycle tools), `[`/`]` or `Tab` cycle tool in category, `t` cycle zone density (`Low`/`Med`/`High`), `i` toggle build mode, `w`/`a`/`s`/`d` move selector, `W`/`A`/`S`/`D` resize bulk-resizable tools (`Zones`, `Terrain`, `Park`, `Bulldoze`), `z`/`Enter` place (or clear in Bulldoze), `x` quick bulldoze.
-   - Panels & Menus: `?` Query tile/building inspector (`w`/`a`/`s`/`d` moves inspection cursor), `b` Budget & Finance panel (taxes, dept funding, bonds, bailout), `h` Help panel, `m`/`Esc` Game Menu (auto-pauses; mode switch, new city, quit).
+   - Panels & Menus: `?` Query tile/building inspector (`w`/`a`/`s`/`d` moves inspection cursor), `b` Budget & Finance panel (taxes, dept funding, bonds, bailout), `h` Help panel, `m`/`Esc` Game Menu (auto-pauses; mode switch, `saves/*.city` browser, new city, quit).
+   - Persistence: `F5` Quick Save (`saves/quicksave.city`), `F9` Quick Load, or open `Save / Load City (.city)` from the Game Menu (`saves/` directory browser).
    - Mouse (Menus & Toolbars Only): Left-click works on Top HUD buttons, Bottom Toolbar categories/tools, and inside Panels; map placement stays strictly keyboard-driven (opt-in `ncurses` `mousemask`, zero changes to `external/console`).
    - Simulation & Views: `Space` (pause/resume), `-` / `=` (`+`) speed (`1x`/`2x`/`4x`), `k` skip month, `u` cycle overlays (`Normal` → `Water` → `Power` → `Services`), `j` stats/RCI bars, `o` debug info overlay, `l` plops only, `q` quit.
 

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
 #include <vector>
 
 #include "sim/economy.h"
@@ -41,7 +42,8 @@ enum class UiPanel : uint8_t {
 	Query,
 	Budget,
 	Help,
-	GameMenu
+	GameMenu,
+	SaveLoad
 };
 
 enum class UiAction : uint8_t {
@@ -64,6 +66,12 @@ enum class UiAction : uint8_t {
 	RepayBond,
 	Bailout,
 	NewCity,
+	QuickSave,
+	QuickLoad,
+	SaveSlot,       // param1: index into saveEntries
+	LoadSlot,       // param1: index into saveEntries
+	DeleteSlot,     // param1: index into saveEntries
+	SaveNewSlot,
 	QuitGame
 };
 
@@ -89,7 +97,13 @@ struct UiState {
 	UiPanel activePanel = UiPanel::None;
 	int budgetCursor = 0;
 	int menuCursor = 0;
+	int saveCursor = 0;
+	std::vector<std::string> saveEntries;
 	bool quitRequested = false;
+
+	// Transient status toast for save/load feedback
+	std::string statusToast;
+	float statusToastTimer = 0.0f;
 
 	// Saved state when temporarily switching to WaterPipe or Query/GameMenu
 	bool autoSwitchedWaterOverlay = false;
@@ -121,6 +135,9 @@ struct UiState {
 	void openPanel(UiPanel panel);
 	void closePanel();
 	void togglePanel(UiPanel panel);
+	void refreshSaveEntries();
+	void setToast(const std::string &msg, float seconds = 3.0f);
+	void tickToast(float dtSeconds);
 
 	// Handles keyboard input when a modal/side panel is open; returns true if consumed
 	bool handlePanelKey(int key);
@@ -141,6 +158,7 @@ private:
 	void renderBudgetPanel();
 	void renderHelpPanel();
 	void renderGameMenuPanel();
+	void renderSaveLoadPanel();
 };
 
 extern UiState uiState;

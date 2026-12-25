@@ -2,7 +2,10 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
 #include <set>
+#include <sstream>
+#include <string>
 #include <vector>
 
 #include "math/geometry.h"
@@ -17,6 +20,7 @@
 #include "ui/ui_state.h"
 #include "world/entities.h"
 #include "world/game.h"
+#include "world/save_load.h"
 #include "world/zoning.h"
 
 static int testsPassed = 0;
@@ -1152,6 +1156,212 @@ static void test_ui_mouse_hitboxes_and_panels() {
 	game.shutdown();
 }
 
+static void test_save_load_roundtrip_and_compat() {
+	logFile = nullptr;
+	adv::width = 100;
+	adv::height = 36;
+	game.initEmpty({0, 0, 24, 24});
+	uiState.init();
+
+	// Diverse terrain
+	game.place({0, 0, 3, 2}, &sand_tile);
+	game.place({0, 2, 2, 2}, &water_tile);
+
+	// Utilities, roads, streets, and all 5 civic buildings
+	game.place({4, 4, 2, 2}, &power_plant_plop);
+	game.place({6, 4, 1, 1}, &power_line_plop);
+	game.place({7, 4, 1, 1}, &water_pump_large_plop);
+	game.place({4, 7, 1, 1}, &police_station_plop);
+	game.place({6, 7, 1, 1}, &fire_station_plop);
+	game.place({8, 7, 1, 1}, &clinic_plop);
+	game.place({10, 7, 2, 2}, &school_plop);
+	game.place({12, 7, 2, 1}, &park_plop);
+	game.place({4, 6, 8, 1}, &road_plop); // fixed-size, places 1x1 at (4,6)
+	for (int rx = 4; rx <= 14; rx++) {
+		game.place({rx, 6, 1, 1}, &street_plop);
+	}
+
+	// Underground water pipes
+	for (int px = 4; px <= 12; px++) {
+		getPartial(px, 5)->setUnderground(UNDERGROUND_WATER_PIPE);
+	}
+
+	// Zones at Low / Med / High density
+	selectedZoneDensity = ZoneDensity::Low;
+	game.place({14, 10, 2, 2}, &res_zone_tile);
+	selectedZoneDensity = ZoneDensity::Medium;
+	game.place({16, 10, 2, 2}, &com_zone_tile);
+	selectedZoneDensity = ZoneDensity::High;
+	game.place({18, 10, 2, 2}, &ind_zone_tile);
+
+	// Zoned buildings: 1 active, 1 under construction, 1 abandoned with custom stochastic fields
+	plop *activeB = spawnZonedBuilding({14, 10, 1, 1}, ZoneType::Residential, ZoneDensity::Low, 1);
+	assert(activeB != nullptr);
+	activeB->building.underConstruction = false;
+	activeB->building.constructionProgress = 1.0f;
+	activeB->building.occupants = std::min(7, activeB->building.capacity);
+	activeB->building.offGridTolerance = 0.62f;
+	activeB->building.wealthDist = {0.20f, 0.50f, 0.30f};
+	activeB->building.spendingDist = {0.10f, 0.70f, 0.20f};
+
+	plop *constB = spawnZonedBuilding({16, 10, 2, 1}, ZoneType::Commercial, ZoneDensity::Medium, 2);
+	assert(constB != nullptr);
+	constB->building.underConstruction = true;
+	constB->building.constructionProgress = 0.45f;
+	constB->building.cashReserves = 345.5f;
+
+	plop *abandB = spawnZonedBuilding({18, 10, 2, 2}, ZoneType::Industrial, ZoneDensity::High, 3);
+	assert(abandB != nullptr);
+	abandB->building.underConstruction = false;
+	abandB->building.constructionProgress = 1.0f;
+	abandB->building.abandoned = true;
+	abandB->building.outageMonths = 5;
+	abandB->building.occupants = 0;
+	abandB->utility.port(UtilityType::Power).consumption = 0.0f;
+	abandB->utility.port(UtilityType::Water).consumption = 0.0f;
+
+	// Non-default clock, camera, and economy state
+	simulation.clock.year = 4;
+	simulation.clock.month = 7;
+	simulation.clock.day = 19;
+	simulation.clock.totalMonths = 43;
+	simulation.clock.paused = true;
+	simulation.clock.speed = SimSpeed::Fast;
+
+	mainCamera.setZoom(14.0f);
+	mainCamera.centerOn(posf{12.5f, 9.25f});
+
+	simulation.economy.setMode(EconomyMode::FullFinance);
+	simulation.economy.treasury = 18420.5;
+	simulation.economy.setTaxRate(ZoneType::Residential, 0.09f);
+	simulation.economy.setTaxRate(ZoneType::Commercial, 0.06f);
+	simulation.economy.setTaxRate(ZoneType::Industrial, 0.11f);
+	simulation.economy.setDepartmentFunding(BudgetDept::Power, 1.2f);
+	simulation.economy.setDepartmentFunding(BudgetDept::Fire, 0.8f);
+	assert(simulation.economy.issueBond(5000.0, 20, 0.015f));
+
+	std::ostringstream oss;
+	SaveLoadResult saveRes = saveCityToStream(oss);
+	assert(saveRes.ok);
+	std::string savedText = oss.str();
+
+	// Verify human-readable format markers
+	assert(savedText.find("format_version=1") != std::string::npos);
+	assert(savedText.find("[meta]") != std::string::npos);
+	assert(savedText.find("[clock]") != std::string::npos);
+	assert(savedText.find("[economy]") != std::string::npos);
+	assert(savedText.find("[tiles]") != std::string::npos);
+	assert(savedText.find("[plops]") != std::string::npos);
+
+	// Reset to a completely different world and reload from stream
+	game.init({0, 0, 12, 12});
+	assert(tileMapWidth == 12 && tileMapHeight == 12);
+
+	std::istringstream iss(savedText);
+	SaveLoadResult loadRes = loadCityFromStream(iss);
+	assert(loadRes.ok);
+
+	// Verify map dimensions, terrain, pipes, and zones
+	assert(tileMapWidth == 24 && tileMapHeight == 24);
+	assert(getPartial(1, 1)->id == static_cast<uint8_t>(sand_tile.id));
+	assert(getPartial(1, 2)->id == static_cast<uint8_t>(water_tile.id));
+	assert(getPartial(8, 5)->hasUnderground(UNDERGROUND_WATER_PIPE));
+	assert(getPartial(14, 11)->getZoneType() == ZoneType::Residential);
+	assert(getPartial(14, 11)->getZoneDensity() == ZoneDensity::Low);
+	assert(getPartial(16, 11)->getZoneType() == ZoneType::Commercial);
+	assert(getPartial(16, 11)->getZoneDensity() == ZoneDensity::Medium);
+	assert(getPartial(18, 11)->getZoneType() == ZoneType::Industrial);
+	assert(getPartial(18, 11)->getZoneDensity() == ZoneDensity::High);
+
+	// Verify non-zoned plops
+	assert(getComplete(4, 4).plop_instance != nullptr);
+	assert(std::strcmp(getComplete(4, 4).plop_instance->name, "Power Plant") == 0);
+	assert(getComplete(7, 4).plop_instance != nullptr);
+	assert(std::strcmp(getComplete(7, 4).plop_instance->name, "Large Water Pump") == 0);
+	assert(getComplete(4, 7).plop_instance != nullptr);
+	assert(std::strcmp(getComplete(4, 7).plop_instance->name, "Police Station") == 0);
+	assert(getComplete(10, 7).plop_instance != nullptr);
+	assert(std::strcmp(getComplete(10, 7).plop_instance->name, "School") == 0);
+	assert(getComplete(12, 7).plop_instance != nullptr && getComplete(12, 7).plop_instance->size == sizei(12, 7, 1, 1));
+	assert(std::strcmp(getComplete(12, 7).plop_instance->name, "Park") == 0);
+	assert(getComplete(13, 7).plop_instance != nullptr && getComplete(13, 7).plop_instance->size == sizei(13, 7, 1, 1));
+	assert(std::strcmp(getComplete(13, 7).plop_instance->name, "Park") == 0);
+
+	// Verify zoned buildings (active / constructing / abandoned + stochastic fields)
+	plop *rtActive = getComplete(14, 10).plop_instance;
+	assert(rtActive != nullptr && rtActive->building.isZonedBuilding());
+	assert(!rtActive->building.underConstruction && !rtActive->building.abandoned);
+	assert(rtActive->building.occupants == 7);
+	assert(std::fabs(rtActive->building.offGridTolerance - 0.62f) < 0.001f);
+	assert(std::fabs(rtActive->building.wealthDist[1] - 0.50f) < 0.001f);
+
+	plop *rtConst = getComplete(16, 10).plop_instance;
+	assert(rtConst != nullptr && rtConst->size == sizei(16, 10, 2, 1));
+	assert(rtConst->building.underConstruction);
+	assert(std::fabs(rtConst->building.constructionProgress - 0.45f) < 0.001f);
+	assert(std::fabs(rtConst->building.cashReserves - 345.5f) < 0.1f);
+
+	plop *rtAband = getComplete(18, 10).plop_instance;
+	assert(rtAband != nullptr && rtAband->size == sizei(18, 10, 2, 2));
+	assert(rtAband->building.abandoned && rtAband->building.outageMonths == 5);
+	assert(rtAband->building.occupants == 0);
+	assert(rtAband->utility.port(UtilityType::Power).consumption == 0.0f);
+
+	// Verify clock, camera, and economy
+	assert(simulation.clock.year == 4 && simulation.clock.month == 7 && simulation.clock.day == 19);
+	assert(simulation.clock.totalMonths == 43 && simulation.clock.paused);
+	assert(simulation.clock.speed == SimSpeed::Fast);
+	assert(std::fabs(mainCamera.zoom - 14.0f) < 0.001f);
+	assert(std::fabs(mainCamera.target.x - 12.5f) < 0.01f);
+	assert(std::fabs(mainCamera.target.y - 9.25f) < 0.01f);
+	assert(simulation.economy.mode == EconomyMode::FullFinance);
+	assert(std::fabs(simulation.economy.treasury - 23420.5) < 0.1);
+	assert(std::fabs(simulation.economy.effectiveTaxRate(ZoneType::Residential) - 0.09f) < 0.001f);
+	assert(std::fabs(simulation.economy.effectiveTaxRate(ZoneType::Commercial) - 0.06f) < 0.001f);
+	assert(std::fabs(simulation.economy.effectiveTaxRate(ZoneType::Industrial) - 0.11f) < 0.001f);
+	assert(std::fabs(simulation.economy.getDepartmentFunding(BudgetDept::Power) - 1.2f) < 0.001f);
+	assert(std::fabs(simulation.economy.getDepartmentFunding(BudgetDept::Fire) - 0.8f) < 0.001f);
+	assert(simulation.economy.loans.size() == 1);
+	assert(std::fabs(simulation.economy.totalDebt() - 5000.0) < 0.1);
+
+	// Forward-compatibility: unknown future sections & keys load cleanly
+	std::string futureText = savedText + "\n[future_phase6]\ncommodity_steel=120\nfuture_key=42\n";
+	std::istringstream fiss(futureText);
+	assert(loadCityFromStream(fiss).ok);
+	assert(tileMapWidth == 24 && tileMapHeight == 24);
+
+	// Error safety: corrupted stream fails cleanly WITHOUT wiping current live city
+	std::istringstream bad("format_version=1\n[meta]\nwidth=99\nheight=99\n[tiles]\ng*99\n");
+	SaveLoadResult badRes = loadCityFromStream(bad);
+	assert(!badRes.ok);
+	assert(tileMapWidth == 24 && tileMapHeight == 24);
+	assert(getComplete(4, 4).plop_instance != nullptr);
+
+	// File save/list/delete round-trip in isolated /tmp directory
+	std::string tmpDir = "/tmp/consolecity_test_saves";
+	std::error_code ec;
+	std::filesystem::remove_all(tmpDir, ec);
+	std::string tmpFile = tmpDir + "/alpha.city";
+	assert(saveCityToFile(tmpFile).ok);
+	std::vector<std::string> listed = listCitySaves(tmpDir);
+	assert(listed.size() == 1 && listed[0] == "alpha.city");
+	assert(loadCityFromFile(tmpFile).ok);
+	assert(deleteCitySave(tmpFile));
+	assert(listCitySaves(tmpDir).empty());
+	std::filesystem::remove_all(tmpDir, ec);
+
+	// Smoke test SaveLoad panel rendering & keyboard navigation
+	uiState.openPanel(UiPanel::SaveLoad);
+	assert(uiState.activePanel == UiPanel::SaveLoad);
+	uiState.beginFrame();
+	uiState.renderActivePanel();
+	assert(uiState.handlePanelKey(VK_DOWN));
+	uiState.closePanel();
+	assert(uiState.activePanel == UiPanel::None);
+
+	game.shutdown();
+}
+
 int main() {
 	printf("Running ConsoleCity headless unit tests...\n");
 	RUN_TEST(test_geometry_bounds_and_ops);
@@ -1166,6 +1376,7 @@ int main() {
 	RUN_TEST(test_civic_buildings_and_service_impact);
 	RUN_TEST(test_ui_toolbar_categories_and_tools);
 	RUN_TEST(test_ui_mouse_hitboxes_and_panels);
+	RUN_TEST(test_save_load_roundtrip_and_compat);
 	RUN_TEST(test_sim_clock_and_speeds);
 	RUN_TEST(test_power_water_dependency_and_fcfs);
 	RUN_TEST(test_pylon_radius_transmission);

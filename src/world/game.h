@@ -43,6 +43,7 @@ struct _game {
 	sizei getMapSize() const { return mapSize; }
 
 	void init(sizei size);
+	void initEmpty(sizei size);
 	void clearMapPlops();
 	void shutdown();
 

@@ -240,7 +240,7 @@ int advanceConstruction(float progressDelta) {
 	return completed;
 }
 
-void updateRciStatsAndDemand() {
+void updateRciStatsAndDemand(bool advanceOccupants) {
 	CityStats &st = simulation.stats;
 	st.population = 0;
 	st.residentialCapacity = 0;
@@ -262,16 +262,18 @@ void updateRciStatsAndDemand() {
 			continue;
 		}
 
-		// Gently fill active buildings toward capacity based on desirability & utility satisfaction
-		int targetOcc = bp.capacity;
-		if (!b->utility.watered && !zoneRequiresWater(bp.zoneType, bp.density)) {
-			targetOcc = std::max(1, static_cast<int>(bp.capacity * 0.75f));
-		}
-		if (b->building.occupants < targetOcc) {
-			int step = std::max(1, (targetOcc - b->building.occupants + 2) / 3);
-			b->building.occupants = std::min(targetOcc, b->building.occupants + step);
-		} else if (b->building.occupants > targetOcc) {
-			b->building.occupants = targetOcc;
+		if (advanceOccupants) {
+			// Gently fill active buildings toward capacity based on desirability & utility satisfaction
+			int targetOcc = bp.capacity;
+			if (!b->utility.watered && !zoneRequiresWater(bp.zoneType, bp.density)) {
+				targetOcc = std::max(1, static_cast<int>(bp.capacity * 0.75f));
+			}
+			if (b->building.occupants < targetOcc) {
+				int step = std::max(1, (targetOcc - b->building.occupants + 2) / 3);
+				b->building.occupants = std::min(targetOcc, b->building.occupants + step);
+			} else if (b->building.occupants > targetOcc) {
+				b->building.occupants = targetOcc;
+			}
 		}
 
 		switch (bp.zoneType) {

@@ -46,7 +46,8 @@ plop *spawnZonedBuilding(sizei footprint, ZoneType zt, ZoneDensity zd, uint8_t l
 int advanceConstruction(float progressDelta = 0.35f);
 
 // Tallies live population, capacity, jobs, and updates R/C/I demand bars.
-void updateRciStatsAndDemand();
+// Set `advanceOccupants = false` when refreshing stats on load without stepping population.
+void updateRciStatsAndDemand(bool advanceOccupants = true);
 
 // Runs probabilistic zone growth, Med/High 2x1/2x2 consolidation, upgrades,
 // abandonment (modulated by offGridTolerance), and recovery.

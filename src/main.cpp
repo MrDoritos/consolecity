@@ -154,6 +154,16 @@ int wmain() {
 			}
 		}
 
+		if (!consumedInput && key == KEY_F(5)) {
+			uiState.executeAction(UiAction::QuickSave);
+			consumedInput = true;
+			graphicsUpdate = true;
+		} else if (!consumedInput && key == KEY_F(9)) {
+			uiState.executeAction(UiAction::QuickLoad);
+			consumedInput = true;
+			graphicsUpdate = true;
+		}
+
 		bool modalBlocksWorld = (uiState.activePanel == UiPanel::Budget ||
 		                         uiState.activePanel == UiPanel::Help ||
 		                         uiState.activePanel == UiPanel::GameMenu);
@@ -387,6 +397,7 @@ int wmain() {
 
 		uiState.lastFrameMs = elapsedTimeMs;
 		uiState.lastFps = (elapsedTimeMs > 0.0f) ? (1000.0f / elapsedTimeMs) : 0.0f;
+		uiState.tickToast(dtSeconds);
 
 		adv::waitForReadyFrame();
 		adv::draw();

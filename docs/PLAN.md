@@ -28,7 +28,7 @@ A phased roadmap for stabilizing, refactoring, and expanding **ConsoleCity** (`T
 
 ---
 
-## Phase 5 — Gameplay Loop, Economy, UI & Persistence (In Progress)
+## Phase 5 — Gameplay Loop, Economy, UI & Persistence (Complete)
 
 Detailed specification in [docs/DESIGN.md](DESIGN.md).
 
@@ -48,8 +48,8 @@ Detailed specification in [docs/DESIGN.md](DESIGN.md).
 - [x] Opt-in `ncurses` mouse click support strictly for menus/toolbars (zero changes to `external/console`, 100% keyboard parity; map placement stays keyboard-driven).
 - [x] Interactive panels: Query (`?`) inspector, Budget (`b`), Help (`h`), and Game Menu (`m`/`Esc`).
 
-### Milestone 5.4 — Save / Load Persistence
-- [ ] Versioned human-readable `.city` text format (key-value header + compact/RLE tile rows + plops/profiles/clock/economy/camera) with quick-save/load hotkeys and `saves/` menu browser.
+### Milestone 5.4 — Save / Load Persistence (Complete)
+- [x] Versioned human-readable `.city` text format (key-value header + compact/RLE tile rows + plops/profiles/clock/economy/camera) with quick-save/load hotkeys (`F5`/`F9`) and `saves/` menu browser.
 
 ---
 
