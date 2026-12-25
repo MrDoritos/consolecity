@@ -1,6 +1,6 @@
 # ConsoleCity Architecture & Codebase Analysis
 
-Snapshot of the `consolecity` codebase on branch `dev` through Phase 5 (Milestones 5.1 & 5.2: Zoning, Growth, Economy & Civic Services).
+Snapshot of the `consolecity` codebase on branch `dev` through Phase 5 (Milestones 5.1–5.3: Zoning, Growth, Economy, Civics & Terminal UI).
 
 ---
 
@@ -39,8 +39,9 @@ consolecity/
 │   │   ├── zoning.h                  # ZonePlacementPlan & road-facing solver interface
 │   │   └── zoning.cpp                # Auto-street generation (w/h >= 5) & road-facing logic
 │   └── ui/
+│       ├── ui_state.h/.cpp           # Categorized toolbar, persistent HUD, menu mouse hitboxes & panels
 │       ├── display.h                 # Rendering & HUD entry points
-│       └── display.cpp               # Multi-overlay displayTileMap, displayWarnings, HUD stats/info
+│       └── display.cpp               # Multi-overlay displayTileMap, displayWarnings, stats/info overlays
 ├── tests/
 │   ├── unit_tests.cpp                # Headless unit tests (geometry, bitfields, lifecycle, networks)
 │   └── mocks/                        # Mock headers for advancedConsole.h, colorMapping*.h, stb_image.h
@@ -156,6 +157,9 @@ tileEventHandler
 - **Overlays & Status Icons (`src/ui/display.cpp`)**:
   - `OverlayView` (`u` key) cycles `Normal` → `Water` → `Power` → `Services` using procedural placeholder sprites (`power_plant_sprite`, powered/unpowered and service-heat diamonds).
   - `displayWarnings()` renders pulsing `no_power_sprite` `(7, 0)`, `no_water_sprite` `(6, 0)`, and `no_road_sprite` `(6, 1)` icons above underserved buildings in `Normal` view.
+- **Terminal UI, Categorized Toolbar, Menu Mouse & Panels (`src/ui/ui_state.h/.cpp`)**:
+  - `UiState` manages 7 tool categories (`Zones`, `Roads`, `Power`, `Water`, `Civics`, `Terrain`, `Bulldoze`), persistent compact Top HUD (row 0) and 2-row Bottom Toolbar, and 4 interactive panels (`Query`, `Budget`, `Help`, `GameMenu`).
+  - Interactive UI widgets register per-frame `UiHitbox` regions routed through a single `executeAction()` dispatcher shared with keyboard input (100% keyboard parity). Opt-in `ncurses` `mousemask` + `KEY_MOUSE` handling lives solely in `src/main.cpp` (zero edits to `external/console`), and clicks outside UI hitboxes are ignored so map placement stays strictly keyboard-driven.
 - **Frame Loop (`src/main.cpp`)**:
   - Monotonic `std::chrono::steady_clock` delta time drives `simulation.update(dtSeconds)` (`SimClock`: `Space` pause, `-`/`=` speed `1x`/`2x`/`4x`, `k` skip month). Placing/destroying triggers an immediate `simulation.runFullUpdate()` for instant visual feedback.
 
@@ -163,8 +167,8 @@ tileEventHandler
 
 ## 3. Remaining Technical Debt & Next Focus Areas
 
-Phases 1–4 and Phase 5 Milestones 5.1–5.2 are complete. Remaining work tracked in [docs/PLAN.md](docs/PLAN.md) and [docs/DESIGN.md](docs/DESIGN.md):
+Phases 1–4 and Phase 5 Milestones 5.1–5.3 are complete. Remaining work tracked in [docs/PLAN.md](docs/PLAN.md) and [docs/DESIGN.md](docs/DESIGN.md):
 
-1. **Categorized Terminal UI, Menu Mouse & Save/Load (Phase 5 Milestones 5.3–5.4)**: Categorized toolbar, persistent HUD, opt-in menu mouse support, Query/Budget/Help/Game Menu panels, and versioned human-readable `.city` save/load.
+1. **Save / Load Persistence (Phase 5 Milestone 5.4)**: Versioned human-readable `.city` text format with quick-save/load hotkeys and `saves/` browser in the Game Menu.
 2. **Stochastic Society & Commodity Graph (Phase 6)**: Per-building stochastic citizen/firm distributions, corporate competition, and full `City.txt` commodity production & regional market.
 3. **Future Art & Multi-Backend Polish**: Replace procedural placeholder sprites once dedicated `textures.png` art is ready; optional future `IRenderer`/OpenGL backend once gameplay loops mature.

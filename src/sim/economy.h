@@ -42,6 +42,22 @@ enum class BudgetDept : uint8_t {
 	Count = 9
 };
 
+inline const char *budgetDeptName(BudgetDept dept) {
+	switch (dept) {
+		case BudgetDept::None: return "General";
+		case BudgetDept::Power: return "Power";
+		case BudgetDept::Water: return "Water";
+		case BudgetDept::Police: return "Police";
+		case BudgetDept::Fire: return "Fire";
+		case BudgetDept::Health: return "Health";
+		case BudgetDept::Education: return "Educ";
+		case BudgetDept::Parks: return "Parks";
+		case BudgetDept::Roads: return "Roads";
+		case BudgetDept::Count: break;
+	}
+	return "General";
+}
+
 struct BondLoan {
 	double principal = 0.0;
 	double remaining = 0.0;
@@ -70,6 +86,7 @@ struct EconomyConfig {
 	double comTaxBase = 16.0;
 	double indTaxBase = 14.0;
 
+	double pipeBuildCost = 5.0;
 	double bulldozeCostPerTile = 5.0;
 	double bankruptcyThreshold = -5000.0;
 	double bailoutGrant = 10000.0;
@@ -140,6 +157,7 @@ struct EconomyState {
 	void credit(double amount);
 
 	bool issueBond(double amount, int termMonths = 24, float monthlyRate = 0.01f);
+	bool repayBond(double amount);
 	double totalDebt() const;
 	bool triggerBailout();
 

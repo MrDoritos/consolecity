@@ -11,7 +11,6 @@ extern int tileMapWidth;
 extern bool placementMode;
 extern bool infoMode;
 extern bool statsMode;
-extern bool queryMode;
 extern bool plopsOnly;
 
 struct util {

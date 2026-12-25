@@ -43,10 +43,10 @@ Detailed specification in [docs/DESIGN.md](DESIGN.md).
 - [x] `EconomyMode` (`Sandbox` default until Game Menu exists, `Minimal`, `FullFinance`: treasury, build/demolish costs, R/C/I tax rates + demand feedback, department funding sliders, municipal bonds/loans, interest, bankruptcy/bailout).
 - [x] 5 core civic buildings (Police Station, Fire Station, Clinic, School, Park) with true-isometric procedural placeholders, radial `ServiceFieldGrid` emitters, fire-coverage mitigation, and monthly upkeep.
 
-### Milestone 5.3 — Categorized Terminal UI, Menu Mouse Support & Panels
-- [ ] Categorized toolbar (`Zones`, `Roads`, `Power`, `Water`, `Civics`, `Terrain`, `Bulldoze`) + persistent compact top/bottom HUD.
-- [ ] Opt-in `ncurses` mouse click support strictly for menus/toolbars (zero changes to `external/console`, 100% keyboard parity; map placement stays keyboard-driven).
-- [ ] Interactive panels: Query (`?`) inspector, Budget (`b`), Help (`h`), and Game Menu (`m`/`Esc`).
+### Milestone 5.3 — Categorized Terminal UI, Menu Mouse Support & Panels (Complete)
+- [x] Categorized toolbar (`Zones`, `Roads`, `Power`, `Water`, `Civics`, `Terrain`, `Bulldoze`) + persistent compact top/bottom HUD.
+- [x] Opt-in `ncurses` mouse click support strictly for menus/toolbars (zero changes to `external/console`, 100% keyboard parity; map placement stays keyboard-driven).
+- [x] Interactive panels: Query (`?`) inspector, Budget (`b`), Help (`h`), and Game Menu (`m`/`Esc`).
 
 ### Milestone 5.4 — Save / Load Persistence
 - [ ] Versioned human-readable `.city` text format (key-value header + compact/RLE tile rows + plops/profiles/clock/economy/camera) with quick-save/load hotkeys and `saves/` menu browser.

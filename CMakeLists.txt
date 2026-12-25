@@ -36,6 +36,7 @@ set(CONSOLECITY_CORE_SOURCES
     src/world/entities.cpp
     src/world/game.cpp
     src/world/zoning.cpp
+    src/ui/ui_state.cpp
     src/ui/display.cpp
 )
 

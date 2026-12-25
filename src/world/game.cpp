@@ -19,7 +19,6 @@ bool placementMode = false;
 OverlayView overlayView = OverlayView::Normal;
 bool infoMode = false;
 bool statsMode = false;
-bool queryMode = false;
 bool plopsOnly = false;
 bool graphicsUpdate = true;
 
@@ -43,7 +42,7 @@ bool _game::isInBounds(sizei p) const {
 
 double _game::estimatePlacementCost(sizei area, tileBase *tool, bool pipeMode) const {
 	if (pipeMode)
-		return 5.0;
+		return simulation.economy.config.pipeBuildCost;
 	if (!tool)
 		return 0.0;
 
@@ -68,7 +67,8 @@ double _game::estimatePlacementCost(sizei area, tileBase *tool, bool pipeMode) c
 }
 
 double _game::estimateBulldozeCost(sizei area, bool pipeMode) const {
-	int tiles = pipeMode ? 1 : std::max(1, area.area());
+	(void)pipeMode;
+	int tiles = std::max(1, area.area());
 	return static_cast<double>(tiles) * simulation.economy.config.bulldozeCostPerTile;
 }
 

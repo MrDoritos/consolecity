@@ -332,6 +332,13 @@ struct traffic_plop : public plop {
 	void free() override { delete this; }
 };
 
+enum class SelectorToolMode : uint8_t {
+	Placeable = 0,
+	WaterPipe,
+	Bulldoze,
+	Query
+};
+
 struct selector : public tile {
 	selector();
 	~selector() override;
@@ -340,11 +347,15 @@ struct selector : public tile {
 	tilePartial state;
 	tileComplete selected;
 	int selectedId = 0;
+	SelectorToolMode toolMode = SelectorToolMode::Placeable;
 	posi anchorPos{0, 0};
 	posi dragOffset{0, 0};
 
 	void reset();
 	void set(int i);
+	bool selectPrototype(tileBase *proto);
+	void setToolMode(SelectorToolMode mode);
+	bool isEffectivePipeMode() const;
 	bool canResize() const;
 	sizei activeToolDefaultSize() const;
 	void syncSizeToTool();

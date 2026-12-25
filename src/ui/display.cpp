@@ -11,6 +11,7 @@
 #include "render/sprite.h"
 #include "sim/simulation.h"
 #include "sim/zone_growth.h"
+#include "ui/ui_state.h"
 #include "world/entities.h"
 #include "world/game.h"
 #include "world/zoning.h"
@@ -259,13 +260,13 @@ void displayStats() {
 
 			int characters = static_cast<int>(width * value);
 
-			adv::write(xi * widthOffset, yi * height, text[idx]);
+			adv::write(xi * widthOffset, 1 + yi * height, text[idx]);
 			for (int i = 0; i < width; i++) {
 				if (i > characters) {
 					ch = '#';
 					co = FWHITE | BBLACK;
 				}
-				adv::write(xi * widthOffset + i, yi * height + 1, ch, co);
+				adv::write(xi * widthOffset + i, 1 + yi * height + 1, ch, co);
 			}
 		}
 	}
@@ -282,89 +283,36 @@ void displayStats() {
 		}
 	};
 
-	showBarChart(adv::width - 3, 0, 8, st.residentialDemand, get_cpix(L'|', BGREEN | FBLACK));
-	showBarChart(adv::width - 2, 0, 8, st.commercialDemand, get_cpix(L'|', BBLUE | FBLACK));
-	showBarChart(adv::width - 1, 0, 8, st.industrialDemand, get_cpix(L'|', BYELLOW | FBLACK));
+	showBarChart(adv::width - 3, 1, 8, st.residentialDemand, get_cpix(L'|', BGREEN | FBLACK));
+	showBarChart(adv::width - 2, 1, 8, st.commercialDemand, get_cpix(L'|', BBLUE | FBLACK));
+	showBarChart(adv::width - 1, 1, 8, st.industrialDemand, get_cpix(L'|', BYELLOW | FBLACK));
 }
 
 void displayDate() {
-	const SimClock &clk = simulation.clock;
-	const CityStats &st = simulation.stats;
-	const EconomyState &econ = simulation.economy;
-	char buf[140];
-	char econBuf[48];
-	if (econ.isFinanceEnabled()) {
-		long long cash = static_cast<long long>(std::llround(econ.treasury));
-		long long net = static_cast<long long>(std::llround(econ.lastLedger.netCashflow()));
-		if (econ.bankrupt) {
-			snprintf(econBuf, sizeof(econBuf), "[BANKRUPT $%lld]", cash);
-		} else {
-			snprintf(econBuf, sizeof(econBuf), "$%lld (%+lld)", cash, net);
-		}
-	} else {
-		snprintf(econBuf, sizeof(econBuf), "[%s]", economyModeName(econ.mode));
-	}
-
-	if (overlayView != OverlayView::Normal) {
-		snprintf(buf, sizeof(buf), "[%s] %s Pop:%i Y%i M%i/D%i [%s]",
-		         overlayViewName(overlayView), econBuf, st.population,
-		         clk.year, clk.month, clk.day, clk.speedLabel());
-	} else {
-		snprintf(buf, sizeof(buf), "%s Pop:%i Y%i M%i/D%i [%s]",
-		         econBuf, st.population, clk.year, clk.month, clk.day, clk.speedLabel());
-	}
-	int x = std::max(0, adv::width - 4 - static_cast<int>(strlen(buf)));
-	adv::write(x, 0, buf);
-
-	if (placementMode && adv::height > 1) {
-		bool pipeMode = (overlayView == OverlayView::Water);
-		const char *toolName = pipeMode
-			                       ? "Water Pipe"
-			                       : (tileSelector.selected.parent ? tileSelector.selected.parent->name : "None");
-		sizei s = tileSelector.selected.size;
-		char costBuf[32] = "";
-		if (econ.isFinanceEnabled()) {
-			double cost = game.estimatePlacementCost(s, tileSelector.selected.parent, pipeMode);
-			snprintf(costBuf, sizeof(costBuf), " $%.0f%s", cost, econ.canAfford(cost) ? "" : "!");
-		}
-
-		char toolBuf[192];
-		bool isZoneTool = (!pipeMode &&
-		                   tileSelector.selected.parent != nullptr &&
-		                   tileSelector.selected.parent->getZoneType() != ZoneType::None);
-		if (isZoneTool) {
-			bool autoRoads = (s.width >= 5 || s.height >= 5);
-			snprintf(toolBuf, sizeof(toolBuf),
-			         "Place: %s [%s] (%ix%i%s)%s [1/2:tool 3:density WASD:resize z:place x:clear]",
-			         toolName, zoneDensityName(selectedZoneDensity), s.width, s.height,
-			         autoRoads ? " +roads" : "", costBuf);
-		} else if (tileSelector.canResize()) {
-			snprintf(toolBuf, sizeof(toolBuf), "Place: %s (%ix%i)%s [1/2:tool WASD:resize z:place x:clear]",
-			         toolName, s.width, s.height, costBuf);
-		} else {
-			snprintf(toolBuf, sizeof(toolBuf), "Place: %s (%ix%i)%s [1/2:tool z:place x:clear]",
-			         toolName, s.width, s.height, costBuf);
-		}
-		adv::write(0, adv::height - 1, toolBuf);
-	}
+	uiState.renderTopHud();
+	uiState.renderBottomToolbar();
 }
 
 void displayInfo() {
 	displayXY();
 	const CityStats &st = simulation.stats;
 	const SimClock &clk = simulation.clock;
-	int y = 0;
+	int y = 1;
+	int maxY = std::max(1, adv::height - 2);
 	auto printVar = [&](const char *varname, float value) {
+		if (y >= maxY) return;
 		char buf[100];
 		snprintf(buf, sizeof(buf), "%s: %.2f", varname, value);
 		adv::write(0, y++, buf);
 	};
 	auto printStr = [&](const char *varname, const char *value) {
+		if (y >= maxY) return;
 		char buf[100];
 		snprintf(buf, sizeof(buf), "%s: %s", varname, value);
 		adv::write(0, y++, buf);
 	};
 	auto printSize = [&](const char *varname, sizei value) {
+		if (y >= maxY) return;
 		char buf[100];
 		snprintf(buf, sizeof(buf), "%s: %i %i %i %i", varname, value.x, value.y, value.width, value.height);
 		adv::write(0, y++, buf);
@@ -421,7 +369,7 @@ void display() {
 			graphicsUpdate = true;
 	}
 
-	if (placementMode) {
+	if (placementMode || uiState.activePanel == UiPanel::Query) {
 		posf oldTarget = mainCamera.target;
 		centerDisplay();
 		if (mainCamera.target != oldTarget)
@@ -449,14 +397,17 @@ void display() {
 		}
 	}
 
-	if (placementMode)
+	if (placementMode || uiState.activePanel == UiPanel::Query)
 		tileSelector.render(immediateTarget ? immediateTarget : mainTarget);
 
 	if (statsMode)
 		displayStats();
 
-	displayDate();
-
 	if (infoMode)
 		displayInfo();
+
+	uiState.beginFrame();
+	uiState.renderTopHud();
+	uiState.renderBottomToolbar();
+	uiState.renderActivePanel();
 }

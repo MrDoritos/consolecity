@@ -15,12 +15,17 @@
 #include "sim/simulation.h"
 #include "sim/zone_growth.h"
 #include "ui/display.h"
+#include "ui/ui_state.h"
 #include "world/entities.h"
 #include "world/game.h"
 
 static void cleanupexit() {
 	if (logFile)
 		fprintf(logFile, "Closing console\n");
+
+#ifndef CONSOLECITY_HEADLESS_TEST
+	mousemask(0, nullptr);
+#endif
 
 	game.shutdown();
 	clear_retained_targets();
@@ -77,6 +82,12 @@ int wmain() {
 	adv::setThreadState(false);
 	adv::setThreadSafety(false);
 
+#ifndef CONSOLECITY_HEADLESS_TEST
+	// Opt-in mouse click support strictly for menus/toolbars (no changes to external/console)
+	mousemask(BUTTON1_PRESSED | BUTTON1_CLICKED, nullptr);
+	mouseinterval(0);
+#endif
+
 	immediateTarget = new adv_target();
 	mainTarget = new buffer_target(immediateTarget->getSize());
 	activeTarget = mainTarget;
@@ -85,6 +96,7 @@ int wmain() {
 	fprintf(logFile, "[%li] Set advanced console up\n", static_cast<long>(time(nullptr)));
 
 	game.init({0, 0, tileMapWidth, tileMapHeight});
+	uiState.init();
 
 	fprintf(logFile, "[%li] Game initialized\n", static_cast<long>(time(nullptr)));
 
@@ -95,6 +107,21 @@ int wmain() {
 
 	fprintf(logFile, "[%li] Game loop\n", static_cast<long>(time(nullptr)));
 
+	auto executeBulldoze = [&](bool pipeMode) {
+		double cost = game.estimateBulldozeCost(tileSelector.selected.size, pipeMode);
+		if (simulation.economy.spend(cost)) {
+			if (pipeMode) {
+				game.tileAreaLoop(tileSelector.selected.size, [&](posi p) {
+					if (game.isInBounds(p))
+						water_pipe_tile.onDestroyEvent(getComplete(p));
+				});
+			} else {
+				game.destroy(tileSelector.selected.size);
+			}
+			simulation.runFullUpdate();
+		}
+	};
+
 	while (true) {
 		if (adv::isNewSize()) {
 			graphicsUpdate = true;
@@ -102,16 +129,58 @@ int wmain() {
 
 		key = console::readKeyAsync();
 
-		if (HASKEY(key, VK_ESCAPE) || HASKEY(key, 'q')) {
-			cleanupexit();
-		}
-
 		adv::clear();
 
-		bool handledPlacementKey = false;
-		if (placementMode) {
+		bool consumedInput = false;
+
+#ifndef CONSOLECITY_HEADLESS_TEST
+		if (key == KEY_MOUSE) {
+			MEVENT mev;
+			if (getmouse(&mev) == OK) {
+				if (mev.bstate & (BUTTON1_PRESSED | BUTTON1_CLICKED)) {
+					if (uiState.handleMouseClick(mev.x, mev.y)) {
+						graphicsUpdate = true;
+					}
+				}
+			}
+			consumedInput = true;
+		}
+#endif
+
+		if (!consumedInput && uiState.activePanel != UiPanel::None) {
+			if (uiState.handlePanelKey(key)) {
+				consumedInput = true;
+				graphicsUpdate = true;
+			}
+		}
+
+		bool modalBlocksWorld = (uiState.activePanel == UiPanel::Budget ||
+		                         uiState.activePanel == UiPanel::Help ||
+		                         uiState.activePanel == UiPanel::GameMenu);
+
+		if (!consumedInput && !modalBlocksWorld) {
+			if (HASKEY(key, 'q')) {
+				cleanupexit();
+			}
+
+			if (HASKEY(key, VK_ESCAPE) || HASKEY(key, 'm')) {
+				uiState.openPanel(UiPanel::GameMenu);
+				consumedInput = true;
+			}
+		}
+
+		if (!consumedInput && !modalBlocksWorld) {
+			// Category quick-select keys 1-7
+			if (key >= '1' && key <= '7') {
+				ToolCategory cat = static_cast<ToolCategory>(key - '1');
+				uiState.selectCategory(cat, true);
+				consumedInput = true;
+			}
+		}
+
+		if (!consumedInput && !modalBlocksWorld && placementMode) {
 			sizei area = tileSelector.selected.size;
-			handledPlacementKey = true;
+			bool handledPlacementKey = true;
 			switch (key) {
 				case 'w':
 					moveSelectorClamped(area.north());
@@ -137,169 +206,177 @@ int wmain() {
 				case 'A':
 					handledPlacementKey = tileSelector.resizeBy(-1, 0);
 					break;
-				case 'z': {
-					bool pipeMode = (overlayView == OverlayView::Water);
-					double cost = game.estimatePlacementCost(tileSelector.selected.size, tileSelector.selected.parent, pipeMode);
-					if (simulation.economy.spend(cost)) {
-						if (pipeMode) {
-							posi p = tileSelector.selected.size.start();
-							if (game.isInBounds(p))
-								water_pipe_tile.onPlaceEvent(getComplete(p));
-						} else {
-							game.place(tileSelector.selected.size, tileSelector.selected.parent);
+				case 'z':
+				case '\n':
+				case '\r': {
+					if (tileSelector.toolMode == SelectorToolMode::Bulldoze) {
+						executeBulldoze(overlayView == OverlayView::Water);
+					} else {
+						bool pipeMode = tileSelector.isEffectivePipeMode();
+						double cost = game.estimatePlacementCost(tileSelector.selected.size, tileSelector.selected.parent, pipeMode);
+						if (simulation.economy.spend(cost)) {
+							if (pipeMode) {
+								posi p = tileSelector.selected.size.start();
+								if (game.isInBounds(p))
+									water_pipe_tile.onPlaceEvent(getComplete(p));
+							} else {
+								game.place(tileSelector.selected.size, tileSelector.selected.parent);
+							}
+							simulation.runFullUpdate();
 						}
-						simulation.runFullUpdate();
 					}
 					break;
 				}
 				case 'x': {
-					bool pipeMode = (overlayView == OverlayView::Water);
-					double cost = game.estimateBulldozeCost(tileSelector.selected.size, pipeMode);
-					if (simulation.economy.spend(cost)) {
-						if (pipeMode) {
-							posi p = tileSelector.selected.size.start();
-							if (game.isInBounds(p))
-								water_pipe_tile.onDestroyEvent(getComplete(p));
-						} else {
-							game.destroy(tileSelector.selected.size);
-						}
-						simulation.runFullUpdate();
-					}
+					bool pipeMode = tileSelector.isEffectivePipeMode() || (overlayView == OverlayView::Water);
+					executeBulldoze(pipeMode);
 					break;
 				}
-				case '2':
-					tileSelector.next();
+				case '[':
+					uiState.cycleToolInCategory(-1);
 					break;
-				case '1':
-					tileSelector.prev();
+				case ']':
+				case '\t':
+					uiState.cycleToolInCategory(1);
 					break;
-				case '3':
-					if (overlayView != OverlayView::Water &&
-					    tileSelector.selected.parent &&
-					    tileSelector.selected.parent->getZoneType() != ZoneType::None) {
-						cycleZoneDensity();
-					} else {
-						handledPlacementKey = false;
-					}
+				case 't':
+					uiState.executeAction(UiAction::CycleDensity);
 					break;
 				default:
 					handledPlacementKey = false;
 					break;
 			}
-			if (handledPlacementKey)
+			if (handledPlacementKey) {
+				consumedInput = true;
+				graphicsUpdate = true;
+			}
+		}
+
+		if (!consumedInput && !modalBlocksWorld) {
+			bool handledGlobalKey = true;
+			switch (key) {
+				case VK_RIGHT:
+					mainCamera.panScreenSteps(1, 0);
+					mainCamera.clampToMap(game.getMapSize());
+					break;
+				case VK_UP:
+					mainCamera.panScreenSteps(0, -1);
+					mainCamera.clampToMap(game.getMapSize());
+					break;
+				case VK_LEFT:
+					mainCamera.panScreenSteps(-1, 0);
+					mainCamera.clampToMap(game.getMapSize());
+					break;
+				case VK_DOWN:
+					mainCamera.panScreenSteps(0, 1);
+					mainCamera.clampToMap(game.getMapSize());
+					break;
+				case 'w':
+					if (!placementMode && uiState.activePanel != UiPanel::Query) {
+						mainCamera.panScreenSteps(0, -1);
+						mainCamera.clampToMap(game.getMapSize());
+					} else {
+						handledGlobalKey = false;
+					}
+					break;
+				case 'a':
+					if (!placementMode && uiState.activePanel != UiPanel::Query) {
+						mainCamera.panScreenSteps(-1, 0);
+						mainCamera.clampToMap(game.getMapSize());
+					} else {
+						handledGlobalKey = false;
+					}
+					break;
+				case 's':
+					if (!placementMode && uiState.activePanel != UiPanel::Query) {
+						mainCamera.panScreenSteps(0, 1);
+						mainCamera.clampToMap(game.getMapSize());
+					} else {
+						handledGlobalKey = false;
+					}
+					break;
+				case 'd':
+					if (!placementMode && uiState.activePanel != UiPanel::Query) {
+						mainCamera.panScreenSteps(1, 0);
+						mainCamera.clampToMap(game.getMapSize());
+					} else {
+						handledGlobalKey = false;
+					}
+					break;
+				case ',':
+					handledGlobalKey = mainCamera.zoomBy(1.0f);
+					break;
+				case '.':
+					handledGlobalKey = mainCamera.zoomBy(-1.0f);
+					break;
+				case '/':
+					handledGlobalKey = mainCamera.setZoom(4.0f);
+					break;
+				case 'c':
+					mainCamera.centerOn(tileSelector.selected.size);
+					break;
+				case 'u':
+					uiState.executeAction(UiAction::CycleOverlay);
+					break;
+				case 'i':
+					if (uiState.activePanel == UiPanel::Query)
+						uiState.closePanel();
+					placementMode = !placementMode;
+					if (placementMode)
+						uiState.syncSelectorToCurrentTool();
+					break;
+				case 't':
+					uiState.executeAction(UiAction::CycleDensity);
+					break;
+				case '[':
+					uiState.cycleToolInCategory(-1);
+					break;
+				case ']':
+				case '\t':
+					uiState.cycleToolInCategory(1);
+					break;
+				case '?':
+					uiState.togglePanel(UiPanel::Query);
+					break;
+				case 'b':
+					uiState.togglePanel(UiPanel::Budget);
+					break;
+				case 'h':
+					uiState.togglePanel(UiPanel::Help);
+					break;
+				case 'o':
+					infoMode = !infoMode;
+					break;
+				case 'j':
+					statsMode = !statsMode;
+					break;
+				case 'l':
+					plopsOnly = !plopsOnly;
+					break;
+				case ' ':
+					uiState.executeAction(UiAction::TogglePause);
+					break;
+				case '-':
+					uiState.executeAction(UiAction::SpeedDown);
+					break;
+				case '=':
+				case '+':
+					uiState.executeAction(UiAction::SpeedUp);
+					break;
+				case 'k':
+					uiState.executeAction(UiAction::SkipMonth);
+					break;
+				default:
+					handledGlobalKey = false;
+					break;
+			}
+			if (handledGlobalKey)
 				graphicsUpdate = true;
 		}
 
-		bool handledGlobalKey = true;
-		switch (key) {
-			case VK_RIGHT:
-				mainCamera.panScreenSteps(1, 0);
-				mainCamera.clampToMap(game.getMapSize());
-				break;
-			case VK_UP:
-				mainCamera.panScreenSteps(0, -1);
-				mainCamera.clampToMap(game.getMapSize());
-				break;
-			case VK_LEFT:
-				mainCamera.panScreenSteps(-1, 0);
-				mainCamera.clampToMap(game.getMapSize());
-				break;
-			case VK_DOWN:
-				mainCamera.panScreenSteps(0, 1);
-				mainCamera.clampToMap(game.getMapSize());
-				break;
-			case 'w':
-				if (!placementMode) {
-					mainCamera.panScreenSteps(0, -1);
-					mainCamera.clampToMap(game.getMapSize());
-				} else {
-					handledGlobalKey = false;
-				}
-				break;
-			case 'a':
-				if (!placementMode) {
-					mainCamera.panScreenSteps(-1, 0);
-					mainCamera.clampToMap(game.getMapSize());
-				} else {
-					handledGlobalKey = false;
-				}
-				break;
-			case 's':
-				if (!placementMode) {
-					mainCamera.panScreenSteps(0, 1);
-					mainCamera.clampToMap(game.getMapSize());
-				} else {
-					handledGlobalKey = false;
-				}
-				break;
-			case 'd':
-				if (!placementMode) {
-					mainCamera.panScreenSteps(1, 0);
-					mainCamera.clampToMap(game.getMapSize());
-				} else {
-					handledGlobalKey = false;
-				}
-				break;
-			case ',':
-				handledGlobalKey = mainCamera.zoomBy(1.0f);
-				break;
-			case '.':
-				handledGlobalKey = mainCamera.zoomBy(-1.0f);
-				break;
-			case '/':
-				handledGlobalKey = mainCamera.setZoom(4.0f);
-				break;
-			case 'c':
-				mainCamera.centerOn(tileSelector.selected.size);
-				break;
-			case '0':
-				game.init({0, 0, tileMapWidth, tileMapHeight});
-				break;
-			case 'u': {
-				uint8_t nextView = (static_cast<uint8_t>(overlayView) + 1) %
-				                   static_cast<uint8_t>(OverlayView::Count);
-				overlayView = static_cast<OverlayView>(nextView);
-				tileSelector.syncSizeToTool();
-				break;
-			}
-			case 'i':
-				placementMode = !placementMode;
-				break;
-			case 'o':
-				infoMode = !infoMode;
-				break;
-			case 'j':
-				statsMode = !statsMode;
-				break;
-			case 'l':
-				plopsOnly = !plopsOnly;
-				break;
-			case ' ':
-				simulation.clock.togglePause();
-				break;
-			case '-':
-				simulation.clock.speedDown();
-				break;
-			case '=':
-			case '+':
-				simulation.clock.speedUp();
-				break;
-			case 'k':
-				simulation.clock.skipMonth();
-				stepZoneGrowth(true);
-				simulation.runFullUpdate();
-				simulation.economy.stepMonthly();
-				break;
-			case 'm':
-				simulation.economy.cycleMode();
-				simulation.runFullUpdate();
-				break;
-			default:
-				handledGlobalKey = false;
-				break;
+		if (uiState.quitRequested) {
+			cleanupexit();
 		}
-		if (handledGlobalKey)
-			graphicsUpdate = true;
 
 		display();
 
@@ -308,15 +385,10 @@ int wmain() {
 		float elapsedTimeMs = dtSeconds * 1000.0f;
 		tp1 = tp2;
 
+		uiState.lastFrameMs = elapsedTimeMs;
+		uiState.lastFps = (elapsedTimeMs > 0.0f) ? (1000.0f / elapsedTimeMs) : 0.0f;
+
 		adv::waitForReadyFrame();
-
-		{
-			char buf[50];
-			float fps = (elapsedTimeMs > 0.0f) ? (1000.0f / elapsedTimeMs) : 0.0f;
-			int len = snprintf(buf, sizeof(buf), "%.1f fps - %.1f ms ft", fps, elapsedTimeMs);
-			adv::write(static_cast<int>(getScreenOffsetX(0.5f, static_cast<float>(len))), 0, buf);
-		}
-
 		adv::draw();
 
 		// Random tile ticks when simulation is running

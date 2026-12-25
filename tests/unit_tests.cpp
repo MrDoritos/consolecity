@@ -14,6 +14,7 @@
 #include "sim/simulation.h"
 #include "sim/zone_growth.h"
 #include "ui/display.h"
+#include "ui/ui_state.h"
 #include "world/entities.h"
 #include "world/game.h"
 #include "world/zoning.h"
@@ -938,6 +939,7 @@ static void test_display_overlays_and_warnings_smoke() {
 	activeTarget = mainTarget;
 
 	game.init({0, 0, 20, 20});
+	uiState.init();
 	// Place one unserviced building to exercise warning icon rendering
 	game.place({15, 15, 1, 1}, &tall_building_plop);
 	simulation.runFullUpdate();
@@ -957,6 +959,17 @@ static void test_display_overlays_and_warnings_smoke() {
 	display();
 	assert(mainTarget->getSize() == sizei(0, 0, 100, 50));
 
+	// Exercise rendering every interactive panel cleanly
+	uiState.openPanel(UiPanel::Query);
+	display();
+	uiState.openPanel(UiPanel::Budget);
+	display();
+	uiState.openPanel(UiPanel::Help);
+	display();
+	uiState.openPanel(UiPanel::GameMenu);
+	display();
+	uiState.closePanel();
+
 	game.shutdown();
 	clear_retained_targets();
 	delete mainTarget;
@@ -964,6 +977,179 @@ static void test_display_overlays_and_warnings_smoke() {
 	mainTarget = nullptr;
 	immediateTarget = nullptr;
 	activeTarget = nullptr;
+}
+
+static void test_ui_toolbar_categories_and_tools() {
+	logFile = nullptr;
+	game.init({0, 0, 24, 24});
+	overlayView = OverlayView::Normal;
+	placementMode = false;
+	uiState.init();
+
+	// All 7 categories have at least 1 tool
+	for (size_t i = 0; i < kToolCategoryCount; i++) {
+		assert(uiState.toolCount(static_cast<ToolCategory>(i)) >= 1);
+	}
+
+	// Selecting Zones enters placement mode on Residential; pressing again cycles to Commercial -> Industrial
+	uiState.selectCategory(ToolCategory::Zones, true);
+	assert(placementMode);
+	assert(uiState.activeCategory == ToolCategory::Zones);
+	assert(tileSelector.selected.parent != nullptr);
+	assert(tileSelector.selected.parent->getZoneType() == ZoneType::Residential);
+
+	uiState.selectCategory(ToolCategory::Zones, true);
+	assert(tileSelector.selected.parent->getZoneType() == ZoneType::Commercial);
+	uiState.cycleToolInCategory(1);
+	assert(tileSelector.selected.parent->getZoneType() == ZoneType::Industrial);
+
+	// Selecting Water -> Pipe auto-switches to Water overlay and sets WaterPipe selector mode
+	uiState.selectCategory(ToolCategory::Water, false);
+	assert(uiState.activeCategory == ToolCategory::Water);
+	assert(tileSelector.toolMode == SelectorToolMode::WaterPipe);
+	assert(tileSelector.isEffectivePipeMode());
+	assert(!tileSelector.canResize());
+	assert(overlayView == OverlayView::Water);
+
+	// Switching to Water Well inside Water category allows placing a water utility directly
+	uiState.selectTool(ToolCategory::Water, 1);
+	assert(tileSelector.toolMode == SelectorToolMode::Placeable);
+	assert(!tileSelector.isEffectivePipeMode());
+
+	// Leaving Water category restores previous Normal overlay cleanly
+	uiState.selectCategory(ToolCategory::Civics, false);
+	assert(overlayView == OverlayView::Normal);
+	assert(tileSelector.toolMode == SelectorToolMode::Placeable);
+	assert(std::strcmp(tileSelector.selected.parent->name, "Police Station") == 0);
+
+	// Bulldoze category enables resizable bulldoze tool mode
+	uiState.selectCategory(ToolCategory::Bulldoze, false);
+	assert(tileSelector.toolMode == SelectorToolMode::Bulldoze);
+	assert(tileSelector.canResize());
+	assert(tileSelector.resizeBy(2, 1));
+	assert(tileSelector.selected.size.width == 3 && tileSelector.selected.size.height == 2);
+
+	// Query panel switches selector to 1x1 Query mode and restores previous mode on close
+	uiState.openPanel(UiPanel::Query);
+	assert(uiState.activePanel == UiPanel::Query);
+	assert(tileSelector.toolMode == SelectorToolMode::Query);
+	assert(!tileSelector.canResize());
+	assert(uiState.handlePanelKey('d')); // moves inspection cursor east
+	uiState.closePanel();
+	assert(uiState.activePanel == UiPanel::None);
+	assert(tileSelector.toolMode == SelectorToolMode::Bulldoze);
+	assert(placementMode);
+
+	game.shutdown();
+}
+
+static void test_ui_mouse_hitboxes_and_panels() {
+	logFile = nullptr;
+	adv::width = 110;
+	adv::height = 36;
+	game.init({0, 0, 24, 24});
+	overlayView = OverlayView::Normal;
+	placementMode = false;
+	uiState.init();
+
+	auto renderHudAndPanels = [&]() {
+		uiState.beginFrame();
+		uiState.renderTopHud();
+		uiState.renderBottomToolbar();
+		uiState.renderActivePanel();
+	};
+
+	auto findHitbox = [&](UiAction act, int p1 = -999, int p2 = -999) -> const UiHitbox * {
+		for (auto it = uiState.hitboxes.rbegin(); it != uiState.hitboxes.rend(); ++it) {
+			if (it->action != act) continue;
+			if (p1 != -999 && it->param1 != p1) continue;
+			if (p2 != -999 && it->param2 != p2) continue;
+			return &(*it);
+		}
+		return nullptr;
+	};
+
+	renderHudAndPanels();
+
+	// Clicking middle of the map (not on HUD or toolbar) must return false (strictly keyboard map)
+	assert(!uiState.handleMouseClick(55, 18));
+
+	// Clicking a bottom category tab (Power) activates placement mode + Power category
+	const UiHitbox *pwrTab = findHitbox(UiAction::SelectCategory, static_cast<int>(ToolCategory::Power));
+	assert(pwrTab != nullptr);
+	assert(uiState.handleMouseClick(pwrTab->x + 1, pwrTab->y));
+	assert(placementMode);
+	assert(uiState.activeCategory == ToolCategory::Power);
+
+	// Re-render toolbar and click sub-tool "Pylon" (index 1 in Power)
+	renderHudAndPanels();
+	const UiHitbox *pylonBtn = findHitbox(UiAction::SelectTool, static_cast<int>(ToolCategory::Power), 1);
+	assert(pylonBtn != nullptr);
+	assert(uiState.handleMouseClick(pylonBtn->x + 1, pylonBtn->y));
+	assert(std::strcmp(tileSelector.selected.parent->name, "Power Line") == 0);
+
+	// Click Top HUD [Budget] button to open Budget panel
+	const UiHitbox *budgetBtn = findHitbox(UiAction::TogglePanel, static_cast<int>(UiPanel::Budget));
+	assert(budgetBtn != nullptr);
+	assert(uiState.handleMouseClick(budgetBtn->x + 1, budgetBtn->y));
+	assert(uiState.activePanel == UiPanel::Budget);
+
+	// Switch economy mode to FullFinance via Budget panel keyboard parity & click tax/funding/bond buttons
+	simulation.economy.setMode(EconomyMode::FullFinance);
+	renderHudAndPanels();
+
+	float resTaxBefore = simulation.economy.effectiveTaxRate(ZoneType::Residential);
+	const UiHitbox *taxPlus = findHitbox(UiAction::AdjustTax, static_cast<int>(ZoneType::Residential), 1);
+	assert(taxPlus != nullptr);
+	assert(uiState.handleMouseClick(taxPlus->x, taxPlus->y));
+	assert(simulation.economy.effectiveTaxRate(ZoneType::Residential) > resTaxBefore);
+
+	float pwrFundBefore = simulation.economy.getDepartmentFunding(BudgetDept::Power);
+	const UiHitbox *fundMinus = findHitbox(UiAction::AdjustFunding, static_cast<int>(BudgetDept::Power), -1);
+	assert(fundMinus != nullptr);
+	assert(uiState.handleMouseClick(fundMinus->x, fundMinus->y));
+	assert(simulation.economy.getDepartmentFunding(BudgetDept::Power) < pwrFundBefore);
+
+	double debtBefore = simulation.economy.totalDebt();
+	const UiHitbox *bondBtn = findHitbox(UiAction::IssueBond);
+	assert(bondBtn != nullptr);
+	assert(uiState.handleMouseClick(bondBtn->x + 1, bondBtn->y));
+	assert(simulation.economy.totalDebt() > debtBefore);
+
+	const UiHitbox *repayBtn = findHitbox(UiAction::RepayBond);
+	assert(repayBtn != nullptr);
+	assert(uiState.handleMouseClick(repayBtn->x + 1, repayBtn->y));
+	assert(simulation.economy.totalDebt() == 0.0);
+
+	// Close Budget via [X] button
+	const UiHitbox *closeBtn = findHitbox(UiAction::ClosePanel);
+	assert(closeBtn != nullptr);
+	assert(uiState.handleMouseClick(closeBtn->x, closeBtn->y));
+	assert(uiState.activePanel == UiPanel::None);
+
+	// Game Menu auto-pauses running clock and restores it on Resume
+	simulation.clock.paused = false;
+	uiState.openPanel(UiPanel::GameMenu);
+	assert(simulation.clock.paused);
+	assert(uiState.handlePanelKey(VK_ESCAPE));
+	assert(uiState.activePanel == UiPanel::None);
+	assert(!simulation.clock.paused);
+
+	// Keyboard parity in Game Menu: navigate to Economy Mode row and cycle mode
+	EconomyMode beforeMode = simulation.economy.mode;
+	uiState.openPanel(UiPanel::GameMenu);
+	assert(uiState.handlePanelKey(VK_DOWN)); // move to Economy Mode row
+	assert(uiState.handlePanelKey('\n'));    // cycle mode
+	assert(simulation.economy.mode != beforeMode);
+	uiState.closePanel();
+
+	// Help panel opens & closes cleanly
+	uiState.togglePanel(UiPanel::Help);
+	assert(uiState.activePanel == UiPanel::Help);
+	assert(uiState.handlePanelKey('h'));
+	assert(uiState.activePanel == UiPanel::None);
+
+	game.shutdown();
 }
 
 int main() {
@@ -978,6 +1164,8 @@ int main() {
 	RUN_TEST(test_zone_growth_consolidation_and_abandonment);
 	RUN_TEST(test_economy_modes_and_finance);
 	RUN_TEST(test_civic_buildings_and_service_impact);
+	RUN_TEST(test_ui_toolbar_categories_and_tools);
+	RUN_TEST(test_ui_mouse_hitboxes_and_panels);
 	RUN_TEST(test_sim_clock_and_speeds);
 	RUN_TEST(test_power_water_dependency_and_fcfs);
 	RUN_TEST(test_pylon_radius_transmission);

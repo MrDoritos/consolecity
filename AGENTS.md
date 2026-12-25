@@ -36,7 +36,8 @@ Guidance for AI coding agents working on this repository.
 | `src/world/entities.h/.cpp` | `piece`, `tileComplete`, `tileEvent`, `instance_registry` ($O(1)$ ID map), `tileBase`/`tile`/`plop` hierarchy (with embedded `UtilityNode`), `selector`, and prototypes. |
 | `src/world/game.h/.cpp` | `util` loops, `_game` (`init`, `place`, `destroy`, `fireEvent`, `shutdown`), and tile accessors. |
 | `src/world/zoning.h/.cpp` | Zone placement planner (`planZonePlacement()` auto-streets on `w/h >= 5`) and road-facing solver (`computeZoneFacing()`, `updateAllZoneFacings()`). |
-| `src/ui/display.h/.cpp` | `displayTileMap()`, `displayWarnings()`, `displayStats()`, `displayInfo()`, `displayDate()`, `displayEdges()`, and `display()`. |
+| `src/ui/ui_state.h/.cpp` | Categorized toolbar (`Zones`/`Roads`/`Power`/`Water`/`Civics`/`Terrain`/`Bulldoze`), persistent top/bottom HUD, hitbox-based menu/toolbar mouse clicks, and interactive panels (`Query`, `Budget`, `Help`, `GameMenu`). |
+| `src/ui/display.h/.cpp` | `displayTileMap()`, `displayWarnings()`, `displayStats()`, `displayInfo()`, `displayEdges()`, and `display()` (delegating HUD/toolbar/panels to `uiState`). |
 | `src/main.cpp` | `cleanupexit()` and `wmain()` entry point, input handling, and simulation loop. |
 | `tests/unit_tests.cpp` | Headless unit test suite (runs under ASan/UBSan with no TTY or external deps). |
 | `tests/mocks/` | Minimal mock headers (`advancedConsole.h`, `colorMapping*.h`, `stb_image.h`) used exclusively by headless tests. |
@@ -116,11 +117,11 @@ ctest --test-dir build/cmake --output-on-failure
    - `SimClock` advances `year`/`month`/`day` from real frame `dtSeconds` (`Space` pause, `-`/`=` speed `1x`/`2x`/`4x`, `k` skip month).
    - `Simulation::runFullUpdate()` runs dependency-ordered passes: **Road connectivity** (within 2 tiles) → **Power** (SimCity-style hybrid grid over adjacent plops & power lines, even distribution) → **Water** (underground pipe BFS, power-dependent pumps, FCFS by distance, service radius) → **Services** (funding-scaled civic emitters for Police, Fire, Clinic, School, Park, dry-tile fire hazard mitigation, radial pollution/crime/health/education/land value aggregated into `CityStats`) → **R/C/I Growth & Economy** (`EconomyState` monthly tax revenue, upkeep, bond interest, and tax-rate demand modifiers).
 5. **Controls**:
-   - Panning: Arrow keys or `w`/`a`/`s`/`d` (scale-aware, clamped to map bounds when not in placement mode).
-   - Camera: `,` (zoom in), `.` (zoom out), `/` (reset zoom to 4), `c` (recenter on selector).
-   - Simulation: `Space` (pause/resume), `-` (slower / pause), `=` or `+` (faster up to `4x`), `k` (skip month), `m` (cycle economy mode: `Sandbox` → `Minimal` → `FullFinance`).
-   - Modes: `i` (placement mode), `u` (cycle overlays: Normal → Water → Power → Services), `o` (debug info overlay), `j` (stats/RCI bars), `l` (plops only), `0` (re-init map), `q`/`ESC` (quit).
-   - Placement mode (`i`): `w`/`a`/`s`/`d` move selector (clamped to map), `W`/`A`/`S`/`D` resize bulk-resizable tools (terrain, water, pools, parks, R/C/I zones — fixed for pipes, utilities, roads, and buildings), `1`/`2` cycle placeables, `3` cycle zone density (`Low`/`Med`/`High`), `z` place (pipes in Water overlay; auto-generates streets on `w/h >= 5` zones), `x` destroy.
+   - Panning & Camera: Arrow keys (or `w`/`a`/`s`/`d` outside Build/Query), `,` (zoom in), `.` (zoom out), `/` (reset zoom to 4), `c` (recenter on selector).
+   - Categorized Build Toolbar: `1`–`7` select category (`Zones`, `Roads`, `Power`, `Water`, `Civics`, `Terrain`, `Bulldoze` — press again to cycle tools), `[`/`]` or `Tab` cycle tool in category, `t` cycle zone density (`Low`/`Med`/`High`), `i` toggle build mode, `w`/`a`/`s`/`d` move selector, `W`/`A`/`S`/`D` resize bulk-resizable tools (`Zones`, `Terrain`, `Park`, `Bulldoze`), `z`/`Enter` place (or clear in Bulldoze), `x` quick bulldoze.
+   - Panels & Menus: `?` Query tile/building inspector (`w`/`a`/`s`/`d` moves inspection cursor), `b` Budget & Finance panel (taxes, dept funding, bonds, bailout), `h` Help panel, `m`/`Esc` Game Menu (auto-pauses; mode switch, new city, quit).
+   - Mouse (Menus & Toolbars Only): Left-click works on Top HUD buttons, Bottom Toolbar categories/tools, and inside Panels; map placement stays strictly keyboard-driven (opt-in `ncurses` `mousemask`, zero changes to `external/console`).
+   - Simulation & Views: `Space` (pause/resume), `-` / `=` (`+`) speed (`1x`/`2x`/`4x`), `k` skip month, `u` cycle overlays (`Normal` → `Water` → `Power` → `Services`), `j` stats/RCI bars, `o` debug info overlay, `l` plops only, `q` quit.
 
 ---
 

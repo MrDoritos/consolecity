@@ -535,6 +535,7 @@ selector::~selector() {
 void selector::reset() {
 	ticks = 0;
 	state = tilePartial();
+	toolMode = SelectorToolMode::Placeable;
 	selected.size = sizei(0, 0, 1, 1);
 	anchorPos = {0, 0};
 	dragOffset = {0, 0};
@@ -542,16 +543,62 @@ void selector::reset() {
 		set(0);
 }
 
+bool selector::selectPrototype(tileBase *proto) {
+	if (!proto)
+		return false;
+	for (int i = 0; i < registry.getPlaceableCount(); i++) {
+		if (registry.getPlaceable(i) == proto) {
+			toolMode = SelectorToolMode::Placeable;
+			set(i);
+			return true;
+		}
+	}
+	return false;
+}
+
+void selector::setToolMode(SelectorToolMode mode) {
+	if (toolMode == mode) {
+		syncSizeToTool();
+		return;
+	}
+	toolMode = mode;
+	syncSizeToTool();
+	graphicsUpdate = true;
+}
+
+bool selector::isEffectivePipeMode() const {
+	if (toolMode == SelectorToolMode::WaterPipe)
+		return true;
+	if (toolMode != SelectorToolMode::Placeable)
+		return false;
+	if (overlayView != OverlayView::Water)
+		return false;
+	// Allow placing water producers/storage even while viewing Water overlay
+	if (selected.plop_instance) {
+		const UtilityNode &u = selected.plop_instance->utility;
+		if (u.producesWater() || u.ports[static_cast<size_t>(UtilityType::Water)].storageMax > 0.0f)
+			return false;
+	}
+	return true;
+}
+
 bool selector::canResize() const {
-	// Underground pipes are placed individually; only terrain, pools, and zones allow bulk resize
-	if (overlayView == OverlayView::Water)
+	if (toolMode == SelectorToolMode::Query || toolMode == SelectorToolMode::WaterPipe)
+		return false;
+	if (toolMode == SelectorToolMode::Bulldoze)
+		return true;
+	if (isEffectivePipeMode())
 		return false;
 	return selected.parent != nullptr && selected.parent->isResizable();
 }
 
 sizei selector::activeToolDefaultSize() const {
-	if (overlayView == OverlayView::Water)
+	if (toolMode == SelectorToolMode::Query ||
+	    toolMode == SelectorToolMode::WaterPipe ||
+	    toolMode == SelectorToolMode::Bulldoze ||
+	    isEffectivePipeMode()) {
 		return sizei(0, 0, 1, 1);
+	}
 	if (selected.parent != nullptr)
 		return selected.parent->getDefaultSize();
 	return sizei(0, 0, 1, 1);
@@ -692,7 +739,22 @@ void selector::render(draw_target *target) {
 		});
 	}
 
-	if (overlayView == OverlayView::Water) {
+	if (toolMode == SelectorToolMode::Query) {
+		posi p = selected.size.start();
+		if (game.isInBounds(p)) {
+			sizei area = getRenderArea(getEvent(p.with(1, 1)));
+			posi center{area.x + area.width / 2, area.y - area.height / 2};
+			target->draw(center, get_cpix(L'?', FCYAN | BBLACK));
+		}
+	} else if (toolMode == SelectorToolMode::Bulldoze) {
+		game.tileAreaLoop(selected.size, [&](posi p) {
+			if (!game.isInBounds(p))
+				return;
+			sizei area = getRenderArea(getEvent(p.with(1, 1)));
+			posi center{area.x + area.width / 2, area.y - area.height / 2};
+			target->draw(center, get_cpix(L'X', FRED | BBLACK));
+		});
+	} else if (isEffectivePipeMode()) {
 		posi p = selected.size.start();
 		if (game.isInBounds(p)) {
 			water_pipe_sprite.draw(getRenderArea(getEvent(p.with(1, 1))), target);

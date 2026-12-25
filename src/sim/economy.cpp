@@ -133,6 +133,28 @@ bool EconomyState::issueBond(double amount, int termMonths, float monthlyRate) {
 	return true;
 }
 
+bool EconomyState::repayBond(double amount) {
+	if (mode != EconomyMode::FullFinance || amount <= 0.0 || loans.empty())
+		return false;
+
+	double paid = 0.0;
+	for (auto it = loans.begin(); it != loans.end() && amount > 0.0;) {
+		double pay = std::min({amount, it->remaining, treasury});
+		if (pay <= 0.0)
+			break;
+		it->remaining -= pay;
+		treasury -= pay;
+		amount -= pay;
+		paid += pay;
+		if (it->remaining <= 0.01) {
+			it = loans.erase(it);
+		} else {
+			++it;
+		}
+	}
+	return paid > 0.0;
+}
+
 double EconomyState::totalDebt() const {
 	double sum = 0.0;
 	for (const BondLoan &l : loans) {
